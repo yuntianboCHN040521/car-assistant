@@ -430,3 +430,4 @@ curl -X POST http://127.0.0.1:8000/route \
 - `location_lat` / `location_lng` 与高德的 `lng,lat` 顺序相反，代码中已在调用处显式转换。
 - 高德 Web 服务 Key 需要在[高德开放平台](https://lbs.amap.com/)申请，并选择「Web 服务」类型。
 - 对话历史按 `session_id` 隔离，刷新页面会生成新会话；历史记录保存在 SQLite 中。
+# car-assistant
