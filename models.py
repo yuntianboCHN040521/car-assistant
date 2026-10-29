@@ -106,8 +106,36 @@ class VehicleControls(Base):
 
     # 大灯：off / low / high / auto
     headlight: Mapped[str] = mapped_column(String(16), default="auto", nullable=False)
-    # 内饰灯：off / on
+    # 内饰灯（氛围灯）：off / on
     interior_light: Mapped[str] = mapped_column(String(16), default="off", nullable=False)
+    # 氛围灯颜色，十六进制 #rrggbb；默认暖黄，与改造前观感一致
+    interior_light_color: Mapped[str] = mapped_column(
+        String(9), default="#fcd34d", nullable=False
+    )
+
+    # ---------- 空调系统 ----------
+    # 空调开关：on / off
+    ac_power: Mapped[str] = mapped_column(String(8), default="off", nullable=False)
+    # 设定温度：16.0 ~ 30.0 摄氏度
+    ac_temperature: Mapped[float] = mapped_column(Float, default=24.0, nullable=False)
+    # 风量：0(关) ~ 7
+    ac_fan_level: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
+    # 模式：auto / cool / heat / fan
+    ac_mode: Mapped[str] = mapped_column(String(8), default="auto", nullable=False)
+    # 前排座椅通风：0 ~ 3
+    seat_ventilation: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # 空气循环：inner(内循环) / outer(外循环)
+    air_circulation: Mapped[str] = mapped_column(String(8), default="outer", nullable=False)
+
+    # ---------- 车身 ----------
+    # 车门锁：locked / unlocked
+    door_lock: Mapped[str] = mapped_column(String(12), default="locked", nullable=False)
+    # 后备箱：open / closed
+    trunk: Mapped[str] = mapped_column(String(8), default="closed", nullable=False)
+    # 充电口盖：open / closed
+    charge_port: Mapped[str] = mapped_column(String(8), default="closed", nullable=False)
+    # 天窗：open / closed / partial
+    sunroof: Mapped[str] = mapped_column(String(10), default="closed", nullable=False)
 
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
@@ -128,5 +156,20 @@ class VehicleControls(Base):
             "windows": self.windows,
             "headlight": self.headlight,
             "interior_light": self.interior_light,
+            "interior_light_color": self.interior_light_color,
+            "climate": {
+                "power": self.ac_power,
+                "temperature": self.ac_temperature,
+                "fan_level": self.ac_fan_level,
+                "mode": self.ac_mode,
+                "seat_ventilation": self.seat_ventilation,
+                "circulation": self.air_circulation,
+            },
+            "body": {
+                "door_lock": self.door_lock,
+                "trunk": self.trunk,
+                "charge_port": self.charge_port,
+                "sunroof": self.sunroof,
+            },
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }

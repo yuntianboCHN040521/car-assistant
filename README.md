@@ -18,6 +18,7 @@
 | 对话理解 | DeepSeek API（`deepseek-chat`）+ Function Calling |
 | 地图服务 | 高德地图 Web 服务 API（POI 搜索 + 驾车路线规划） |
 | 前端 | 原生 HTML + JS，Web Speech API 做语音输入，SpeechSynthesis 做语音播报 |
+| 地图渲染 | Leaflet 1.9.4（本地化，无 CDN 依赖）+ 高德瓦片 |
 
 ---
 
@@ -138,10 +139,26 @@ car_assistant/
 | window_rl | TEXT | 左后车窗：open / closed / partial |
 | window_rr | TEXT | 右后车窗：open / closed / partial |
 | headlight | TEXT | 大灯：off / low / high / auto |
-| interior_light | TEXT | 内饰灯：off / on |
+| interior_light | TEXT | 内饰灯（氛围灯）开关：off / on |
+| interior_light_color | TEXT | **氛围灯颜色**，十六进制 `#rrggbb` |
+| ac_power | TEXT | 空调开关：on / off |
+| ac_temperature | REAL | 空调温度 16~30 ℃ |
+| ac_fan_level | INTEGER | 风量 0~7 |
+| ac_mode | TEXT | 空调模式：auto / cool / heat / fan |
+| seat_ventilation | INTEGER | 前排座椅通风 0~3 |
+| air_circulation | TEXT | 空气循环：inner / outer |
+| door_lock | TEXT | 车门锁：locked / unlocked |
+| trunk | TEXT | 后备箱：open / closed |
+| charge_port | TEXT | 充电口盖：open / closed |
+| sunroof | TEXT | 天窗：open / closed / partial |
 | updated_at | TIMESTAMP | 更新时间 |
 
-默认值：后排加热 `0` 档、车窗全 `closed`、大灯 `auto`、内饰灯 `off`。
+默认值：后排加热 `0` 档、车窗全 `closed`、大灯 `auto`、内饰灯 `off`、
+氛围灯颜色 `#fcd34d`（暖黄）、车门 `locked`、空调 `off`。
+
+> **旧库升级**：`database.py` 里的 `_PLANNED_COLUMNS` 登记了所有新增列，
+> 启动时 `migrate_schema()` 会按 PRAGMA 对比实际列并自动 `ALTER TABLE` 补齐，
+> **幂等且不丢数据**。加字段只需往那张表里加一行。
 
 **模拟数据**：`CAR001 / CAR002 / CAR003` 三辆车，均位于上海市中心（约 31.23, 121.47）附近。
 
@@ -281,13 +298,31 @@ car_assistant/
 | 工具 | 描述 | 参数 |
 |---|---|---|
 | `get_vehicle_status` | 获取当前车辆的实时状态 | 无 |
-| `search_poi` | 搜索附近的兴趣点 | `keyword` (string)、`radius` (integer) |
-| `plan_route` | 规划到目的地的路线 | `destination` (string) |
+| `search_poi` | 搜索**车辆当前位置附近**的兴趣点 | `keyword` (string)、`radius` (integer) |
+| `search_along_route` | **沿途搜索**：在当前位置→目的地的整条路线上找地点 | `destination` (string)、`keyword` (string) |
+| `plan_route` | 规划到目的地的路线（带折线，供地图绘制） | `destination` (string) |
 | `get_vehicle_controls` | 查询全部控制状态 | 无 |
 | `set_seat_heating_rear` | 设置后排加热档位 | `level` (int, 0~3) |
+| `set_seat_ventilation` | 设置**前排座椅通风** | `level` (int, 0~3) |
 | `set_window` | 控制车窗开闭 | `position` (fl/fr/rl/rr/all)、`state` (open/close) |
 | `set_headlight` | 控制大灯 | `state` (off/low/high/auto) |
-| `set_interior_light` | 控制内饰灯 | `state` (on/off) |
+| `set_interior_light` | 控制内饰灯 / 氛围灯（开关 + 换色） | `state` (on/off)、`color` (十六进制如 `#3b82f6`，或色名如 `蓝色`) |
+| `set_ac` | 控制**空调**（参数全可选） | `power` / `temperature` (16~30) / `fan_level` (0~7) / `mode` (auto/cool/heat/fan) |
+| `set_air_circulation` | 切换**内外循环** | `mode` (inner/outer) |
+| `set_body_control` | 控制**车身部件** | `item` (door_lock/trunk/charge_port/sunroof)、`state` |
+
+共 **13 个工具**。注意 `search_poi` 与 `search_along_route` 是两件事：
+前者回答"我附近有什么"，后者回答"A 到 B 的路上有什么"。
+
+#### 沿途搜索怎么实现的
+
+1. 按目的地规划路线，取回完整折线（高德需 `extensions=all` 才下发 polyline）
+2. 在折线上等距采样若干点（去掉首尾，避开起点附近与终点）
+3. 每个采样点各做一次 POI 搜索，合并结果并按名称去重
+4. 结果带"第几段"标记，并返回折线供地图绘制
+
+补上这个能力后，「导航去深圳 → 找沿途酒店」这条链路才真正打通 ——
+在此之前助手只能如实回答"我没法按长途路线沿途找酒店"。
 
 ### 防「静默错误」的三道保险
 
@@ -346,13 +381,55 @@ car_assistant/
 
 ## 前端功能
 
-界面为三栏布局：**左＝数据 · 中＝车辆可视化 · 右＝对话**。
+界面为三栏布局：**左＝数据 · 中＝车辆可视化（车辆 / 地图 双 Tab）· 右＝对话**。
 
-### 车辆可视化（中间栏）
+中间栏顶部有 `🚗 车辆` / `🗺 地图` 两个 Tab：
+
+- **车辆 Tab**：两张示意图左右并排 + 「🎛 车辆控制面板」按钮
+- **地图 Tab**：Leaflet 地图，POI 打点 + 路线绘制。对话里一旦调用
+  `plan_route` / `search_poi` / `search_along_route`，前端会从工具轨迹里取出坐标，
+  **自动切到地图并绘制**
+
+### 为什么地图用高德瓦片而不是 OpenStreetMap
+
+两个都是实测结论：
+
+1. **坐标系**：高德 API 返回 GCJ-02 加密坐标，只有配高德自家瓦片才能精确对齐；
+   用 OSM（WGS84）底图会有几百米系统性偏移
+2. **可达性**：实测本机直连 `tile.openstreetmap.org` **超时**，高德瓦片 0.2 秒返回
+
+Leaflet 已本地化到 `static/vendor/leaflet/`（165 KB），**不依赖任何 CDN**。
+
+### 主题切换
+
+顶栏 `🌙 深色` / `☀️ 浅色` 一键切换，偏好存 `localStorage`。
+车辆示意图卡片**始终保持深色**（仪表盘观感），不随主题变白。
+
+### 氛围灯色轮
+
+抽屉里是一枚**色相环**：拖动圆点，**拖到哪就是哪个颜色**，松手即生效
+（拖动过程中只做本地预览，`pointerup` 才提交，避免刷屏）。
+
+- 色相由指针相对圆心的角度算出；饱和度/亮度固定为 `85% / 62%`，
+  保证取出的颜色足够亮、在深色车图上清晰可读
+- 支持键盘：聚焦后按 `←/→` 微调色相（每步 6°）
+- **颜色的三个落点**：外观图的座舱光晕（渐变）、内饰灯本体（纯色）、
+  车内图的氛围光（渐变）
+
+> 两个实现细节：
+> 1. 纯色填充走 CSS 变量 `--ambient-color`
+> 2. **渐变色标用 JS `setAttribute("stop-color", ...)` 直接改** ——
+>    `currentColor` 在 SVG `<stop>` 里按哪个元素的 `color` 解析，各浏览器历史行为不一致，
+>    直接改属性最稳，不赌浏览器实现
+>
+> 后端接受 `#3b82f6` / `3b82f6` / `#abc` / 中文色名（蓝色、冰蓝、暖白…）/ 英文色名，
+> 统一归一化成 `#rrggbb` 存储；识别不了返回 400 并说明。
+
+### 车辆可视化（车辆 Tab）
 
 两张示意图**左右并排**，纵向仅占约 530px，在 1366×768 及以上的屏幕可以**一屏完整看到，不需要滚动**。
 
-控制面板收进右侧的**滑出式抽屉**，由中间栏顶部的「🎛 车辆控制面板」按钮打开：
+控制面板收进右侧的**滑出式抽屉**，由中间栏的「🎛 车辆控制面板」按钮打开：
 
 - 宽屏下抽屉会为对话区让出空间（`.app.controls-open` 增加 `padding-right`），
   所以**车图、控件、对话三者在同一屏内都能看到**，调整时能立刻看到车图反应
@@ -394,7 +471,10 @@ car_assistant/
 - **语音输入**：点击 🎤 调用 Web Speech API（`zh-CN`），识别完成自动发送
 - **语音播报**：可开关，助手回复用 `SpeechSynthesis` 朗读
 - **工具调用可视化**：每条回复下方显示 `tool()` 调用轨迹，可展开看原始 JSON
-- **快捷指令**：5 个预设问题一键发送
+- **快捷指令（每次随机一组）**：内置 29 条指令的**分类池**
+  （状态 / 附近 / 路线 / 沿途 / 控制 / 空调 / 氛围灯），每次打开页面从**不同分类**里
+  各抽一条凑成 5 条 —— 所以每组都会覆盖多种能力，而不是清一色控制指令。
+  点用掉一条会自动补一条新的，右侧 🔄 可手动「换一批」
 - **演示工具**：「行驶 15%」「充满」按钮直接改动电量，方便演示状态查询
 
 > 语音输入依赖 Web Speech API，请使用 **Chrome / Edge**，并允许麦克风权限。

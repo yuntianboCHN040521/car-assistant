@@ -230,14 +230,25 @@ def _mock_route(destination: str, origin: tuple[float, float]) -> dict[str, Any]
     seed = zlib.crc32(destination.encode("utf-8"))
     distance_km = round(1.5 + (seed % 90) / 10, 1)          # 1.5 ~ 10.4 公里
     duration_min = max(3, round(distance_km / 0.45))         # 市区均速约 27km/h
+
+    # 造一条弯曲的折线，让地图上看起来像条路（而非直线）
+    target = (origin[0] + 0.012, origin[1] + 0.008)
+    polyline = [
+        [origin[1] + (target[1] - origin[1]) * i / 8 + 0.0016 * ((i % 3) - 1),
+         origin[0] + (target[0] - origin[0]) * i / 8 + 0.0018 * ((i % 2) - 0.5)]
+        for i in range(9)
+    ]
+
     return {
         "ok": True,
         "source": "mock",
         "resolved_via": "mock",
         "origin": {"lng": origin[0], "lat": origin[1]},
+        "target": {"lng": target[0], "lat": target[1]},
         "destination": destination,
         "distance_km": distance_km,
         "duration_min": duration_min,
+        "polyline": polyline,
         "route": (
             f"【模拟路线】从当前位置出发，沿人民大道向东行驶约 400 米，"
             f"右转进入西藏中路，直行 1.2 公里后左转，"
@@ -249,8 +260,12 @@ def _mock_route(destination: str, origin: tuple[float, float]) -> dict[str, Any]
 async def _driving_geometry(
     origin: tuple[float, float],
     target: tuple[float, float],
+    with_polyline: bool = False,
 ) -> dict[str, Any] | None:
-    """调用高德驾车路径规划；失败返回 None。"""
+    """调用高德驾车路径规划；失败返回 None。
+
+    :param with_polyline: 是否一并返回路线折线（``extensions=all`` 时高德才会下发 polyline）。
+    """
     if not AMAP_API_KEY:
         return None
     try:
@@ -259,7 +274,7 @@ async def _driving_geometry(
             {
                 "origin": _lnglat(origin),
                 "destination": _lnglat(target),
-                "extensions": "base",
+                "extensions": "all" if with_polyline else "base",
                 "strategy": 0,
             },
         )
@@ -271,10 +286,162 @@ async def _driving_geometry(
     if not paths:
         return None
     path = paths[0]
-    return {
+
+    result: dict[str, Any] = {
         "distance_km": round(int(path.get("distance") or 0) / 1000, 1),
         "duration_min": max(1, round(int(path.get("duration") or 0) / 60)),
         "route": _summarize_steps(path.get("steps") or []),
+    }
+    if with_polyline:
+        result["polyline"] = _extract_polyline(path.get("steps") or [])
+    return result
+
+
+def _extract_polyline(steps: list[dict[str, Any]]) -> list[list[float]]:
+    """把高德各段 step 的 polyline 拼成一条完整折线。
+
+    高德的 polyline 是 ``"lng,lat;lng,lat;..."`` 字符串；
+    对外统一转成 ``[[lat, lng], ...]``（Leaflet 用 lat,lng 顺序）。
+    """
+    points: list[list[float]] = []
+    for step in steps:
+        raw = step.get("polyline")
+        if not isinstance(raw, str) or not raw:
+            continue
+        for pair in raw.split(";"):
+            lng, _, lat = pair.partition(",")
+            try:
+                points.append([float(lat), float(lng)])
+            except ValueError:
+                continue
+    # 抽稀：折线点可能上千个，前端画图用不到这么密
+    if len(points) > 600:
+        stride = max(1, len(points) // 600)
+        points = points[::stride] + [points[-1]]
+    return points
+
+
+# --------------------------------------------------------------------------
+# 沿途搜索
+# --------------------------------------------------------------------------
+def _sample_along(polyline: list[list[float]], count: int) -> list[tuple[float, float]]:
+    """在折线上等距取 count 个采样点，返回 (经度, 纬度) 列表。"""
+    if not polyline:
+        return []
+    if len(polyline) <= count:
+        return [(point[1], point[0]) for point in polyline]
+
+    step = (len(polyline) - 1) / (count - 1)
+    indices = sorted({round(i * step) for i in range(count)})
+    return [(polyline[i][1], polyline[i][0]) for i in indices]
+
+
+async def search_along_route(
+    destination: str,
+    keyword: str,
+    origin: tuple[float, float] | None = None,
+    max_stops: int = 6,
+    radius: int = 8000,
+) -> dict[str, Any]:
+    """沿途搜索：先规划路线，再沿折线采样、分别搜 POI，最后合并去重。
+
+    这是补上"长途出行"能力缺口的关键接口 —— 之前只能搜车辆当前位置周边。
+
+    :param max_stops: 沿路最多采样几个点去搜。
+    :param radius: 每个采样点的搜索半径（米）。
+    """
+    start = origin or SHANGHAI_CENTER
+    destination = (destination or "").strip()
+    keyword = (keyword or "").strip()
+    if not destination or not keyword:
+        return {"ok": False, "error": "沿途搜索需要同时提供目的地和搜索关键词"}
+
+    # 1) 解析目的地
+    target: tuple[float, float] | None = None
+    label = destination
+    poi_keyword = _extract_poi_keyword(destination)
+    if poi_keyword:
+        poi_result = await search_poi(poi_keyword, location=start, limit=1)
+        pois = poi_result.get("pois") or []
+        if pois:
+            target = (pois[0]["location"]["lng"], pois[0]["location"]["lat"])
+            label = pois[0]["name"]
+    if target is None:
+        geo = await geocode(destination)
+        if geo:
+            target = (geo["lng"], geo["lat"])
+            label = geo.get("formatted_address") or destination
+    if target is None:
+        if not AMAP_API_KEY:
+            return {
+                "ok": True,
+                "source": "mock",
+                "destination": destination,
+                "keyword": keyword,
+                "pois": [],
+                "message": f"离线模式下无法做沿途搜索（{destination}）",
+            }
+        return {
+            "ok": False,
+            "destination": destination,
+            "error": f"无法解析目的地「{destination}」，请提供更具体的地址。",
+        }
+
+    # 2) 路线 + 折线
+    geometry = await _driving_geometry(start, target, with_polyline=True)
+    if geometry is None or not geometry.get("polyline"):
+        return {
+            "ok": False,
+            "destination": label,
+            "error": f"暂时拿不到前往「{label}」的路线，无法做沿途搜索。",
+        }
+
+    polyline: list[list[float]] = geometry["polyline"]
+
+    # 3) 沿折线采样并逐点搜索
+    samples = _sample_along(polyline, max_stops + 2)  # 去掉首尾（起点附近/终点）
+    samples = samples[1:-1][:max_stops] if len(samples) > 2 else samples
+
+    merged: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    sources: set[str] = set()
+
+    for index, point in enumerate(samples, 1):
+        result = await search_poi(keyword, radius=radius, location=point, limit=3)
+        sources.add(str(result.get("source")))
+        for poi in result.get("pois") or []:
+            name = str(poi.get("name") or "")
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            merged.append({**poi, "near_stop": index})
+        if len(merged) >= max_stops:
+            break
+
+    distance_km = geometry.get("distance_km")
+    duration_min = geometry.get("duration_min")
+
+    if not merged:
+        return {
+            "ok": False,
+            "destination": label,
+            "keyword": keyword,
+            "distance_km": distance_km,
+            "error": f"沿「{start}→{label}」这条路线，沿途没有搜到「{keyword}」。",
+        }
+
+    return {
+        "ok": True,
+        "source": "mock" if sources == {"mock"} else "amap",
+        "destination": label,
+        "keyword": keyword,
+        "distance_km": distance_km,
+        "duration_min": duration_min,
+        "sampled_stops": len(samples),
+        "pois": merged[:max_stops],
+        "polyline": polyline,
+        "origin": {"lng": start[0], "lat": start[1]},
+        "target": {"lng": target[0], "lat": target[1]},
     }
 
 
@@ -433,8 +600,8 @@ async def plan_route(
             ),
         }
 
-    # 4) 真实路径规划
-    geometry = await _driving_geometry(start, target)
+    # 4) 真实路径规划（带折线，供地图绘制）
+    geometry = await _driving_geometry(start, target, with_polyline=True)
     if geometry is None:
         return {
             "ok": False,
@@ -448,6 +615,7 @@ async def plan_route(
         "source": "amap",
         "resolved_via": resolved_via,
         "origin": {"lng": start[0], "lat": start[1]},
+        "target": {"lng": target[0], "lat": target[1]},
         "destination": label,
         **geometry,
     }

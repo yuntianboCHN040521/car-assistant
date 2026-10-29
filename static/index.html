@@ -1,9 +1,10 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>智能座舱助手 · Car Assistant</title>
+<link rel="stylesheet" href="/static/vendor/leaflet/dist/leaflet.css" />
 <style>
   :root {
     --bg: #080b14;
@@ -198,7 +199,10 @@
   #exteriorSvg .glass.partial { fill: #4a3a12; stroke: #fbbf24; }
 
   /* 内饰灯 */
-  #exteriorSvg.light-on .cabin-light { fill: #fcd34d; filter: drop-shadow(0 0 9px rgba(252, 211, 77, .95)); }
+  #exteriorSvg.light-on .cabin-light {
+    fill: var(--ambient-color, #fcd34d);
+    filter: drop-shadow(0 0 9px var(--ambient-color, #fcd34d));
+  }
   #exteriorSvg.light-on .cabin-glow { opacity: 1; }
 
   /* 后排加热（档位越高越红） */
@@ -251,6 +255,61 @@
   #interiorSvg.heat-2 .bench-glow { opacity: .55; }
   #interiorSvg.heat-3 .bench-glow { opacity: .82; }
 
+  /* ---- 外观新增细节：天窗 / 后备箱 / 充电口 / 车门锁 ---- */
+  #exteriorSvg .sunroof,
+  #exteriorSvg .trunk-zone,
+  #exteriorSvg .charge-port {
+    fill: #161f33; stroke: #2b3a5c; stroke-width: 1.3; transition: all .3s ease;
+  }
+  #exteriorSvg .sunroof.open { fill: rgba(34, 211, 238, .38); stroke: #22d3ee; }
+  #exteriorSvg .sunroof.partial { fill: rgba(251, 191, 36, .34); stroke: #fbbf24; }
+  #exteriorSvg .trunk-zone.open {
+    fill: rgba(167, 139, 250, .4); stroke: #a78bfa;
+    filter: drop-shadow(0 0 6px rgba(167, 139, 250, .75));
+  }
+  #exteriorSvg .charge-port.open {
+    fill: rgba(52, 211, 153, .5); stroke: #34d399;
+    filter: drop-shadow(0 0 6px rgba(52, 211, 153, .85));
+  }
+  #exteriorSvg .lock-badge rect { fill: #10172a; stroke: #2b3a5c; stroke-width: 1.3; transition: all .3s ease; }
+  #exteriorSvg .lock-badge .lock-shackle {
+    fill: none; stroke: #2b3a5c; stroke-width: 1.7; stroke-linecap: round; transition: all .3s ease;
+  }
+  #exteriorSvg.unlocked .body { stroke: #fbbf24; }
+  #exteriorSvg.unlocked .lock-badge rect { stroke: #fbbf24; }
+  #exteriorSvg.unlocked .lock-badge .lock-shackle { stroke: #fbbf24; }
+
+  /* ---- 车内新增：空调屏显 / 出风气流 / 座椅通风 ---- */
+  #interiorSvg .screen-label {
+    fill: #46617f; font-size: 8.5px; font-weight: 700; letter-spacing: .1em; transition: fill .3s ease;
+  }
+  #interiorSvg .screen-temp {
+    fill: #33415c; font-size: 19px; font-weight: 800;
+    font-family: ui-monospace, Consolas, monospace; transition: fill .3s ease;
+  }
+  #interiorSvg.ac-on .screen-label { fill: #38bdf8; }
+  #interiorSvg.ac-on .screen-temp { fill: #67e8f9; }
+
+  #interiorSvg .airflow { opacity: 0; transition: opacity .4s ease; }
+  #interiorSvg .airflow path {
+    fill: none; stroke: #22d3ee; stroke-width: 2; stroke-linecap: round;
+    stroke-dasharray: 5 8; opacity: .6;
+  }
+  #interiorSvg.ac-on .airflow { opacity: 1; }
+  #interiorSvg.ac-on .airflow path { animation: airFlow 1.5s linear infinite; }
+  @keyframes airFlow { to { stroke-dashoffset: -26; } }
+
+  #interiorSvg .vent-badge { opacity: 0; transition: opacity .35s ease; color: #38bdf8; }
+  #interiorSvg.vent-on .vent-badge { opacity: 1; }
+  #interiorSvg.vent-1 .vent-badge { color: #7dd3fc; }
+  #interiorSvg.vent-2 .vent-badge { color: #38bdf8; }
+  #interiorSvg.vent-3 .vent-badge { color: #0ea5e9; }
+  #interiorSvg .vent-halo { fill: currentColor; opacity: .18; }
+  #interiorSvg .vent-bg { fill: #0b1220; stroke: currentColor; stroke-width: 2; }
+  #interiorSvg .vent-seat { fill: currentColor; }
+  #interiorSvg .vent-wave { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+  #interiorSvg.vent-on .vent-wave { animation: heatRise 1.4s ease-in-out infinite; }
+
   /* ============ 控制抽屉 ============ */
   .viz-action {
     display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
@@ -294,6 +353,130 @@
   @media (max-width: 900px) {
     .drawer { width: 86vw; }
   }
+
+  /* ============ 主题：浅色 ============ */
+  html[data-theme="light"] {
+    --bg: #f4f6fb;
+    --panel: #ffffff;
+    --panel-2: #f7f9fd;
+    --border: #dbe2ee;
+    --border-soft: #e8edf6;
+    --text: #16203a;
+    --dim: #55617c;
+    --faint: #8b95ad;
+    --accent: #0f7bd4;
+    --accent-2: #0891b2;
+    --green: #059669;
+    --amber: #d97706;
+    --red: #dc2626;
+    --purple: #7c3aed;
+  }
+  html[data-theme="light"] body::before { opacity: .5; }
+
+  /* ============ 中栏 Tab ============ */
+  .viz-tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  .viz-tab {
+    flex: 1; padding: 8px 0; border-radius: 10px; cursor: pointer; font-family: inherit;
+    font-size: .8rem; font-weight: 600; border: 1px solid var(--border);
+    background: var(--panel); color: var(--dim); transition: all .18s ease;
+  }
+  .viz-tab:hover { color: var(--text); border-color: var(--accent); }
+  .viz-tab.active {
+    background: linear-gradient(135deg, var(--accent), #6366f1);
+    color: #04121c; border-color: transparent;
+  }
+  [hidden] { display: none !important; }
+
+  /* 车辆示意图卡片始终保持深色（仪表盘观感），不随主题变白 */
+  .viz-exterior, .viz-interior {
+    background: linear-gradient(180deg, #141c30, #101426);
+    border-color: #232c47;
+  }
+  .viz-exterior .label, .viz-interior .label { color: #8792a8; }
+  .viz-exterior .legend, .viz-interior .legend { color: #6b7390; }
+  .viz-exterior .viz-chip, .viz-interior .viz-chip {
+    color: #9aa7c0; border-color: #2b3a5c; background: #10172a;
+  }
+  .viz-exterior .viz-chip.on, .viz-interior .viz-chip.on {
+    color: #22d3ee; border-color: rgba(34, 211, 238, .45); background: rgba(34, 211, 238, .12);
+  }
+  .viz-exterior .viz-chip.warm, .viz-interior .viz-chip.warm {
+    color: #fbbf24; border-color: rgba(251, 191, 36, .45); background: rgba(251, 191, 36, .12);
+  }
+
+  /* ============ 地图 ============ */
+  .map-shell { position: relative; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); }
+  #map { width: 100%; height: 430px; background: #0d1524; position: relative; z-index: 0; }
+  .leaflet-container { background: #0d1524; font-family: inherit; }
+  .map-empty {
+    position: absolute; inset: 0; z-index: 500; display: grid; place-items: center;
+    color: #7c88a4; font-size: .8rem; text-align: center; padding: 24px; line-height: 1.7;
+    background: rgba(13, 21, 36, .82); pointer-events: none;
+  }
+  .map-empty b { color: #a9b6d0; }
+  .map-marker-pin {
+    width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 11px; font-weight: 800; color: #04121c; border: 2px solid #fff;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .45);
+  }
+  .map-marker-poi { background: linear-gradient(135deg, #34d399, #22d3ee); }
+  .map-marker-along { background: linear-gradient(135deg, #a78bfa, #6366f1); }
+  .map-marker-car { background: linear-gradient(135deg, #fbbf24, #f97316); }
+
+  /* ============ 抽屉里的滑块与数值 ============ */
+  input[type="range"] {
+    flex: 1; -webkit-appearance: none; appearance: none; height: 4px; border-radius: 99px;
+    background: var(--border); outline: none; cursor: pointer; margin: 0 8px;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 15px; height: 15px; border-radius: 50%;
+    background: var(--accent); cursor: pointer; border: 2px solid var(--panel);
+    box-shadow: 0 0 7px rgba(56, 189, 248, .65);
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 13px; height: 13px; border-radius: 50%; background: var(--accent);
+    cursor: pointer; border: 2px solid var(--panel);
+  }
+  .ctrl-value {
+    font-size: .76rem; font-weight: 700; color: var(--accent-2);
+    min-width: 48px; text-align: right; font-family: ui-monospace, Consolas, monospace;
+  }
+  .ctrl-group {
+    font-size: .68rem; font-weight: 700; letter-spacing: .06em; color: var(--faint);
+    text-transform: uppercase; margin: 4px 0 10px;
+  }
+
+  /* ============ 氛围灯色轮 ============ */
+  .hue-picker { display: flex; align-items: center; gap: 16px; margin: 10px 0 4px; }
+  .hue-wheel {
+    position: relative; width: 132px; height: 132px; flex-shrink: 0;
+    touch-action: none; cursor: crosshair;
+  }
+  .hue-ring {
+    position: absolute; inset: 0; border-radius: 50%;
+    background: conic-gradient(from 0deg,
+      #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000);
+    -webkit-mask: radial-gradient(circle at 50% 50%, transparent 45px, #000 46px);
+    mask: radial-gradient(circle at 50% 50%, transparent 45px, #000 46px);
+  }
+  .hue-knob {
+    position: absolute; left: 66px; top: 21px;
+    width: 18px; height: 18px; border-radius: 50%;
+    border: 3px solid #fff; box-shadow: 0 0 10px rgba(0, 0, 0, .85);
+    transform: translate(-50%, -50%); pointer-events: none;
+    background: #fcd34d;
+  }
+  .hue-info { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+  .hue-preview {
+    width: 46px; height: 46px; border-radius: 13px;
+    border: 2px solid var(--border); background: #fcd34d;
+    transition: background .15s ease, box-shadow .15s ease;
+  }
+  .hue-hex {
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: .76rem; font-weight: 700; color: var(--accent-2);
+  }
+  .hue-hint { font-size: .63rem; color: var(--faint); line-height: 1.4; }
 
   /* ============ 主区：对话 ============ */
   .main { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
@@ -370,7 +553,16 @@
   .welcome h2 { color: var(--text); font-size: 1.05rem; margin-bottom: 6px; font-weight: 700; }
 
   .composer { padding: 12px 20px 18px; border-top: 1px solid var(--border-soft); background: rgba(8, 11, 20, .7); backdrop-filter: blur(12px); }
+  .chips-row { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 11px; }
+  .chips-row .chips { flex: 1; margin-bottom: 0; }
   .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 11px; }
+  .chip-shuffle {
+    flex-shrink: 0; width: 30px; height: 30px; border-radius: 50%;
+    border: 1px solid var(--border); background: var(--panel); color: var(--dim);
+    cursor: pointer; font-size: .82rem; display: grid; place-items: center;
+    transition: all .22s ease;
+  }
+  .chip-shuffle:hover { color: var(--accent); border-color: var(--accent); transform: rotate(180deg); }
   .chip {
     font-size: .75rem; padding: 6px 12px; border-radius: 99px; cursor: pointer;
     border: 1px solid var(--border); background: var(--panel); color: var(--dim);
@@ -506,6 +698,12 @@
 
   <!-- ============ 中栏：车辆可视化 + 控制 ============ -->
   <section class="viz">
+    <div class="viz-tabs">
+      <button class="viz-tab active" id="tabCar" data-panel="panelCar">🚗 车辆</button>
+      <button class="viz-tab" id="tabMap" data-panel="panelMap">🗺 地图</button>
+    </div>
+
+    <div class="viz-panel" id="panelCar">
     <button class="viz-action" id="openControls" aria-controls="controlDrawer" aria-expanded="false">
       <span class="va-title">🎛 车辆控制面板</span>
       <span class="va-sub">点这里调整，左侧车图实时响应</span>
@@ -523,8 +721,8 @@
             <stop offset="100%" stop-color="#fde68a" stop-opacity="0" />
           </linearGradient>
           <radialGradient id="cabinGrad">
-            <stop offset="0%" stop-color="#fcd34d" stop-opacity="0.85" />
-            <stop offset="100%" stop-color="#fcd34d" stop-opacity="0" />
+            <stop id="cabinGradStop1" offset="0%" stop-color="#fcd34d" stop-opacity="0.85" />
+            <stop id="cabinGradStop2" offset="100%" stop-color="#fcd34d" stop-opacity="0" />
           </radialGradient>
         </defs>
 
@@ -547,6 +745,9 @@
         <!-- 车顶 -->
         <rect class="roof" x="58" y="150" width="84" height="136" rx="10" />
 
+        <!-- 天窗 -->
+        <rect class="sunroof" id="sunroofZone" x="72" y="154" width="56" height="24" rx="7" />
+
         <!-- 四个车窗 -->
         <rect class="glass" id="win-fl" x="48" y="156" width="10" height="40" rx="3" />
         <rect class="glass" id="win-fr" x="142" y="156" width="10" height="40" rx="3" />
@@ -556,9 +757,21 @@
         <!-- 后排座椅加热区 -->
         <rect class="seat-zone" x="66" y="214" width="68" height="54" rx="10" />
 
+        <!-- 后备箱 -->
+        <rect class="trunk-zone" id="trunkZone" x="64" y="318" width="72" height="24" rx="8" />
+
+        <!-- 充电口盖（左后翼子板） -->
+        <circle class="charge-port" id="chargePort" cx="54" cy="296" r="4.5" />
+
         <!-- 内饰灯 -->
         <circle class="cabin-glow" cx="100" cy="188" r="34" />
         <circle class="cabin-light" cx="100" cy="188" r="6" />
+
+        <!-- 车门锁指示 -->
+        <g class="lock-badge" id="lockBadge" transform="translate(100, 203)">
+          <rect x="-9" y="-7" width="18" height="14" rx="4" />
+          <path class="lock-shackle" d="M -3,-7 L -3,-9.5 A 3,3 0 0 1 3,-9.5 L 3,-7" />
+        </g>
 
         <!-- 后挡风 -->
         <polygon class="glass" points="62,286 138,286 134,314 66,314" />
@@ -572,6 +785,7 @@
         <span class="viz-chip" id="chipWindows">车窗 --</span>
         <span class="viz-chip" id="chipCabinLight">内饰灯 --</span>
         <span class="viz-chip" id="chipSeat">后排加热 --</span>
+        <span class="viz-chip" id="chipBody">车身 --</span>
       </div>
     </div>
 
@@ -585,8 +799,8 @@
             <stop offset="100%" stop-color="#16324a" />
           </linearGradient>
           <radialGradient id="ambientGrad" cx="50%" cy="58%">
-            <stop offset="0%" stop-color="#fcd34d" stop-opacity="0.5" />
-            <stop offset="100%" stop-color="#fcd34d" stop-opacity="0" />
+            <stop id="ambientGradStop1" offset="0%" stop-color="#fcd34d" stop-opacity="0.5" />
+            <stop id="ambientGradStop2" offset="100%" stop-color="#fcd34d" stop-opacity="0" />
           </radialGradient>
           <linearGradient id="benchGrad" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="#f97316" stop-opacity="0.9" />
@@ -608,8 +822,18 @@
         <rect class="cluster" x="104" y="62" width="58" height="30" rx="7" />
         <rect class="screen" x="176" y="60" width="76" height="40" rx="8" />
         <rect class="screen-inner" x="182" y="66" width="64" height="28" rx="5" />
+        <text class="screen-label" id="screenMode" x="214" y="76" text-anchor="middle">AC OFF</text>
+        <text class="screen-temp" id="screenTemp" x="214" y="91" text-anchor="middle">--</text>
         <rect class="vent" x="158" y="66" width="12" height="20" rx="3" />
         <rect class="vent" x="258" y="66" width="12" height="20" rx="3" />
+
+        <!-- 出风口气流（空调开启时显示） -->
+        <g class="airflow" id="airflow">
+          <path d="M 164,92 L 164,150" />
+          <path d="M 264,92 L 264,150" />
+          <path d="M 148,94 Q 128,132 118,172" />
+          <path d="M 280,94 Q 300,132 310,172" />
+        </g>
 
         <!-- 方向盘：纯几何造型，中心不设任何品牌标识 -->
         <circle class="wheel-ring" cx="110" cy="118" r="42" />
@@ -640,12 +864,41 @@
           <path class="badge-wave w2" d="M 186,233 q 4,-5 8,0 q 4,5 8,0" />
           <path class="badge-seat" d="M 191,260 L 191,248 Q 191,245 194,245 L 206,245 Q 209,245 209,248 L 209,260 Z" />
         </g>
+
+        <!-- 前排座椅通风标志（浮在驾驶座上方） -->
+        <g class="vent-badge">
+          <circle class="vent-halo" cx="137" cy="230" r="26" />
+          <rect class="vent-bg" x="119" y="212" width="36" height="36" rx="11" />
+          <path class="vent-wave" d="M 126,236 q 4,-5 8,0 q 4,5 8,0" />
+          <path class="vent-seat" d="M 131,250 L 131,240 Q 131,237 134,237 L 140,237 Q 143,237 143,240 L 143,250 Z" />
+        </g>
       </svg>
       <div class="viz-status">
         <span class="viz-chip" id="chipSeatHeat">后排加热 --</span>
+        <span class="viz-chip" id="chipClimate">空调 --</span>
+        <span class="viz-chip" id="chipVent">座椅通风 --</span>
         <span class="viz-chip" id="chipCabinLight2">内饰灯 --</span>
       </div>
     </div>
+    </div>
+    </div>
+
+    <!-- 地图面板 -->
+    <div class="viz-panel" id="panelMap" hidden>
+      <div class="card">
+        <div class="label"><span>地图</span><span class="legend" id="mapHint">暂无数据</span></div>
+        <div class="map-shell">
+          <div id="map"></div>
+          <div class="map-empty" id="mapEmpty">
+            还没有路线或搜索结果<br />
+            <b>试试问：导航去杭州西湖 &nbsp;/&nbsp; 最近的充电桩 &nbsp;/&nbsp; 找沿途酒店</b>
+          </div>
+        </div>
+        <div class="viz-status">
+          <span class="viz-chip" id="chipMapRoute">路线 --</span>
+          <span class="viz-chip" id="chipMapPoi">地点 --</span>
+        </div>
+      </div>
     </div>
 
   </section>
@@ -661,6 +914,7 @@
         <span class="badge" id="engineBadge">引擎：检测中…</span>
         <span class="badge" id="mapBadge">地图：检测中…</span>
         <button class="mini-btn" id="ttsBtn" title="让助手朗读回复">🔈 朗读：关</button>
+        <button class="mini-btn" id="themeBtn" title="切换深色 / 浅色主题">🌙 深色</button>
         <button class="mini-btn" id="clearBtn" title="清空当前会话">清空</button>
       </div>
     </div>
@@ -674,7 +928,10 @@
     </div>
 
     <div class="composer">
-      <div class="chips" id="chips"></div>
+      <div class="chips-row">
+        <div class="chips" id="chips"></div>
+        <button class="chip-shuffle" id="chipShuffle" title="换一批快捷指令">🔄</button>
+      </div>
       <div class="input-row">
         <div class="input-box">
           <textarea id="input" rows="1" placeholder="说点什么…例如：我的车还有多少电？"></textarea>
@@ -742,17 +999,111 @@
         </div>
       </div>
 
+      <div class="hue-picker">
+        <div class="hue-wheel" id="hueWheel" role="slider" aria-label="氛围灯颜色"
+             aria-valuemin="0" aria-valuemax="360" aria-valuenow="45" tabindex="0">
+          <div class="hue-ring"></div>
+          <div class="hue-knob" id="hueKnob"></div>
+        </div>
+        <div class="hue-info">
+          <div class="hue-preview" id="huePreview"></div>
+          <div class="hue-hex" id="hueHex">#fcd34d</div>
+          <div class="hue-hint">拖动圆点取色<br />松手即生效</div>
+        </div>
+      </div>
+
+      <div class="ctrl-divider"></div>
+      <div class="ctrl-group">空调系统</div>
+
+      <div class="ctrl-row">
+        <span class="ctrl-label">空调</span>
+        <div class="seg" id="acPowerSeg">
+          <button data-value="on">开</button>
+          <button data-value="off">关</button>
+        </div>
+      </div>
+      <div class="ctrl-row" style="margin-top:11px">
+        <span class="ctrl-label">温度</span>
+        <input type="range" id="acTemp" min="16" max="30" step="0.5" value="24" />
+        <span class="ctrl-value" id="acTempValue">24℃</span>
+      </div>
+      <div class="ctrl-row" style="margin-top:11px">
+        <span class="ctrl-label">风量</span>
+        <input type="range" id="acFan" min="0" max="7" step="1" value="3" />
+        <span class="ctrl-value" id="acFanValue">3 档</span>
+      </div>
+      <div class="ctrl-row" style="margin-top:12px">
+        <span class="ctrl-label">模式</span>
+        <div class="seg" id="acModeSeg">
+          <button data-value="auto">自动</button>
+          <button data-value="cool">制冷</button>
+          <button data-value="heat">制热</button>
+          <button data-value="fan">送风</button>
+        </div>
+      </div>
+      <div class="ctrl-row" style="margin-top:12px">
+        <span class="ctrl-label">循环</span>
+        <div class="seg" id="circulationSeg">
+          <button data-value="inner">内循环</button>
+          <button data-value="outer">外循环</button>
+        </div>
+      </div>
+      <div class="ctrl-row" style="margin-top:12px">
+        <span class="ctrl-label">座椅通风</span>
+        <div class="seg" id="ventSeg">
+          <button data-level="0">0</button>
+          <button data-level="1">1</button>
+          <button data-level="2">2</button>
+          <button data-level="3">3</button>
+        </div>
+      </div>
+
+      <div class="ctrl-divider"></div>
+      <div class="ctrl-group">车身</div>
+
+      <div class="ctrl-row">
+        <span class="ctrl-label">车门锁</span>
+        <div class="seg" id="lockSeg">
+          <button data-value="locked">上锁</button>
+          <button data-value="unlocked">解锁</button>
+        </div>
+      </div>
+      <div class="ctrl-row" style="margin-top:12px">
+        <span class="ctrl-label">后备箱</span>
+        <div class="seg" id="trunkSeg">
+          <button data-value="open">开</button>
+          <button data-value="closed">关</button>
+        </div>
+      </div>
+      <div class="ctrl-row" style="margin-top:12px">
+        <span class="ctrl-label">充电口</span>
+        <div class="seg" id="chargeSeg">
+          <button data-value="open">开</button>
+          <button data-value="closed">关</button>
+        </div>
+      </div>
+      <div class="ctrl-row" style="margin-top:12px">
+        <span class="ctrl-label">天窗</span>
+        <div class="seg" id="sunroofSeg">
+          <button data-value="open">开</button>
+          <button data-value="partial">半开</button>
+          <button data-value="closed">关</button>
+        </div>
+      </div>
+
       <div class="ctrl-divider"></div>
 
       <div class="legend">
         全部为模拟数据，不对应真实硬件。<br />
-        也可以直接在对话框里说「打开后排加热到2档」「把车窗升起」，车图同样会响应。
+        也可以直接在对话框里说「空调调到24度」「打开后备箱」「找沿途酒店」，
+        车图与地图会同样响应。
       </div>
     </div>
   </aside>
 
 <div class="toast" id="toast"></div>
 
+<script src="/static/vendor/leaflet/dist/leaflet.js"></script>
 <script>
 (function () {
   "use strict";
@@ -763,13 +1114,54 @@
   var sending = false;
   var ttsEnabled = false;
 
-  var CHIPS = [
-    "我的车还有多少电？",
-    "胎压正常吗？",
-    "最近的充电桩",
-    "附近有什么商场",
-    "导航去上海虹桥火车站"
-  ];
+  // 快捷指令池：按能力分类。每次从**不同分类**里各抽一条，
+  // 这样刷出来的一组会覆盖多种能力，而不是清一色控制指令。
+  var CHIP_POOL = {
+    "状态": [
+      "我的车还有多少电？",
+      "胎压正常吗？",
+      "还能跑多远？",
+      "现在车辆都有什么状态？"
+    ],
+    "附近": [
+      "最近的充电桩",
+      "附近有什么商场",
+      "找个停车场",
+      "附近有咖啡店吗",
+      "最近的加油站在哪"
+    ],
+    "路线": [
+      "导航去上海虹桥火车站",
+      "导航去杭州西湖",
+      "去北京天安门要多久"
+    ],
+    "沿途": [
+      "找沿途酒店",
+      "去苏州的路上有充电站吗",
+      "沿途有服务区吗"
+    ],
+    "控制": [
+      "打开后排加热到2档",
+      "把左前车窗打开",
+      "大灯调到远光",
+      "关闭所有车窗",
+      "打开后备箱",
+      "车门解锁",
+      "天窗打开"
+    ],
+    "空调": [
+      "空调调到24度",
+      "打开座椅通风",
+      "切换内循环",
+      "空调制冷"
+    ],
+    "氛围灯": [
+      "氛围灯调成蓝色",
+      "氛围灯换成紫色",
+      "打开氛围灯"
+    ]
+  };
+  var CHIP_COUNT = 5;
 
   var el = function (id) { return document.getElementById(id); };
   var chat = el("chat");
@@ -923,6 +1315,8 @@
   // ---------------- 示意图渲染 ----------------
   var HEADLIGHT_TEXT = { off: "关闭", low: "近光", high: "远光", auto: "自动" };
   var HEADLIGHT_CLASSES = ["hl-off", "hl-low", "hl-high", "hl-auto"];
+  var AC_MODE_SHORT = { auto: "AUTO", cool: "COOL", heat: "HEAT", fan: "FAN" };
+  var AC_MODE_TEXT = { auto: "自动", cool: "制冷", heat: "制热", fan: "送风" };
 
   function setChip(id, text, on, warm) {
     var node = el(id);
@@ -964,6 +1358,28 @@
     setChip("chipCabinLight", "内饰灯 " + (data.interior_light === "on" ? "开" : "关"),
       data.interior_light === "on");
     setChip("chipSeat", heat > 0 ? "后排加热 " + heat + " 档" : "后排加热 关", heat > 0, heat > 0);
+
+    // 新增细节：天窗 / 后备箱 / 充电口 / 车门锁
+    var body = data.body || {};
+    var sunroof = svg.querySelector("#sunroofZone");
+    if (sunroof) {
+      sunroof.classList.toggle("open", body.sunroof === "open");
+      sunroof.classList.toggle("partial", body.sunroof === "partial");
+    }
+    var trunk = svg.querySelector("#trunkZone");
+    if (trunk) trunk.classList.toggle("open", body.trunk === "open");
+    var charge = svg.querySelector("#chargePort");
+    if (charge) charge.classList.toggle("open", body.charge_port === "open");
+    svg.classList.toggle("unlocked", body.door_lock === "unlocked");
+
+    var bodySummary = [
+      body.door_lock === "unlocked" ? "未锁" : "已锁",
+      body.trunk === "open" ? "后备箱开" : null,
+      body.charge_port === "open" ? "充电口开" : null,
+      body.sunroof === "open" ? "天窗开" : (body.sunroof === "partial" ? "天窗半开" : null)
+    ].filter(Boolean).join(" · ");
+    setChip("chipBody", "车身 " + (bodySummary || "--"),
+      body.door_lock === "unlocked" || body.trunk === "open" || body.charge_port === "open");
   }
 
   function renderInterior(data) {
@@ -983,6 +1399,35 @@
     setChip("chipSeatHeat", heat > 0 ? "后排加热 " + heat + " 档" : "后排加热 关", heat > 0, heat > 0);
     setChip("chipCabinLight2", "内饰灯 " + (data.interior_light === "on" ? "开" : "关"),
       data.interior_light === "on");
+
+    // ---- 空调：屏显 + 气流 ----
+    var climate = data.climate || {};
+    var acOn = climate.power === "on";
+    svg.classList.toggle("ac-on", acOn);
+
+    var tempText = el("screenTemp");
+    var modeText = el("screenMode");
+    if (tempText) tempText.textContent = acOn ? formatTemp(climate.temperature) : "--";
+    if (modeText) {
+      modeText.textContent = acOn ? (AC_MODE_SHORT[climate.mode] || "AC") : "AC OFF";
+    }
+
+    setChip(
+      "chipClimate",
+      acOn
+        ? "空调 " + formatTemp(climate.temperature) + " · " + (AC_MODE_TEXT[climate.mode] || climate.mode) +
+          " · " + climate.fan_level + "档 · " + (climate.circulation === "inner" ? "内循环" : "外循环")
+        : "空调 关",
+      acOn
+    );
+
+    // ---- 前排座椅通风 ----
+    var vent = Number(climate.seat_ventilation || 0);
+    svg.classList.toggle("vent-on", vent > 0);
+    [1, 2, 3].forEach(function (level) {
+      svg.classList.toggle("vent-" + level, vent >= level);
+    });
+    setChip("chipVent", vent > 0 ? "座椅通风 " + vent + " 档" : "座椅通风 关", vent > 0);
   }
 
   function renderControls(data) {
@@ -1006,9 +1451,57 @@
       btn.classList.toggle("active", btn.dataset.value === data.interior_light);
     });
 
+    // ---- 空调 ----
+    var climate = data.climate || {};
+    toggleSeg("#acPowerSeg", climate.power);
+    toggleSeg("#acModeSeg", climate.mode);
+    toggleSeg("#circulationSeg", climate.circulation);
+    document.querySelectorAll("#ventSeg button").forEach(function (btn) {
+      btn.classList.toggle("active", Number(btn.dataset.level) === climate.seat_ventilation);
+    });
+
+    var tempInput = el("acTemp");
+    var fanInput = el("acFan");
+    if (tempInput && climate.temperature !== undefined) {
+      tempInput.value = climate.temperature;
+      el("acTempValue").textContent = formatTemp(climate.temperature);
+    }
+    if (fanInput && climate.fan_level !== undefined) {
+      fanInput.value = climate.fan_level;
+      el("acFanValue").textContent = climate.fan_level + " 档";
+    }
+    var acOff = climate.power !== "on";
+    if (tempInput) tempInput.style.opacity = acOff ? ".45" : "1";
+    if (fanInput) fanInput.style.opacity = acOff ? ".45" : "1";
+
+    // ---- 车身 ----
+    var body = data.body || {};
+    toggleSeg("#lockSeg", body.door_lock);
+    toggleSeg("#trunkSeg", body.trunk);
+    toggleSeg("#chargeSeg", body.charge_port);
+    toggleSeg("#sunroofSeg", body.sunroof);
+
+    // ---- 氛围灯颜色 ----
+    // 拖动过程中不要被后端回包覆盖（否则圆点会跳回）
+    if (!hueDragging && data.interior_light_color) {
+      applyAmbientColor(data.interior_light_color, false);
+    }
+
     // 同步更新两张示意图
     renderExterior(data);
     renderInterior(data);
+  }
+
+  function toggleSeg(selector, value) {
+    document.querySelectorAll(selector + " button").forEach(function (btn) {
+      btn.classList.toggle("active", btn.dataset.value === value);
+    });
+  }
+
+  function formatTemp(value) {
+    var n = Number(value);
+    if (!isFinite(n)) return "--";
+    return (Math.round(n * 10) / 10).toString().replace(/\.0$/, "") + "℃";
   }
 
   function loadControls(vehicleId) {
@@ -1050,9 +1543,175 @@
       setControl(WINDOW_ITEM[btn.dataset.position], next);
     });
   });
+
+  // ---- 空调控件 ----
+  document.querySelectorAll("#acPowerSeg button").forEach(function (btn) {
+    btn.addEventListener("click", function () { setControl("ac_power", btn.dataset.value); });
+  });
+  document.querySelectorAll("#acModeSeg button").forEach(function (btn) {
+    btn.addEventListener("click", function () { setControl("ac_mode", btn.dataset.value); });
+  });
+  document.querySelectorAll("#circulationSeg button").forEach(function (btn) {
+    btn.addEventListener("click", function () { setControl("air_circulation", btn.dataset.value); });
+  });
+  document.querySelectorAll("#ventSeg button").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      setControl("seat_ventilation", Number(btn.dataset.level));
+    });
+  });
+
+  // 滑块：拖动时只更新数字，松手才提交，避免刷屏
+  var acTempInput = el("acTemp");
+  if (acTempInput) {
+    acTempInput.addEventListener("input", function () {
+      el("acTempValue").textContent = formatTemp(acTempInput.value);
+    });
+    acTempInput.addEventListener("change", function () {
+      setControl("ac_temperature", Number(acTempInput.value));
+    });
+  }
+  var acFanInput = el("acFan");
+  if (acFanInput) {
+    acFanInput.addEventListener("input", function () {
+      el("acFanValue").textContent = acFanInput.value + " 档";
+    });
+    acFanInput.addEventListener("change", function () {
+      setControl("ac_fan_level", Number(acFanInput.value));
+    });
+  }
+
+  // ---- 车身控件 ----
+  document.querySelectorAll("#lockSeg button").forEach(function (btn) {
+    btn.addEventListener("click", function () { setControl("door_lock", btn.dataset.value); });
+  });
+  document.querySelectorAll("#trunkSeg button").forEach(function (btn) {
+    btn.addEventListener("click", function () { setControl("trunk", btn.dataset.value); });
+  });
+  document.querySelectorAll("#chargeSeg button").forEach(function (btn) {
+    btn.addEventListener("click", function () { setControl("charge_port", btn.dataset.value); });
+  });
+  document.querySelectorAll("#sunroofSeg button").forEach(function (btn) {
+    btn.addEventListener("click", function () { setControl("sunroof", btn.dataset.value); });
+  });
   el("refreshControlsBtn").addEventListener("click", function () {
     loadControls(currentVehicleId).then(function () { toast("车辆控制状态已刷新"); });
   });
+
+  // ---------------- 氛围灯色轮 ----------------
+  // 拖动圆点取色：角度 -> 色相 -> 十六进制。松手才提交，避免拖动过程中刷屏。
+  var hueWheel = el("hueWheel");
+  var hueKnob = el("hueKnob");
+  var huePreview = el("huePreview");
+  var hueHex = el("hueHex");
+  var ambientColor = "#fcd34d";
+  var hueDragging = false;
+
+  // 固定饱和度/亮度，保证取出来的颜色足够亮、在深色车图上清晰可读
+  var HUE_SATURATION = 0.85;
+  var HUE_LIGHTNESS = 0.62;
+
+  function hueToHex(hue) {
+    var s = HUE_SATURATION;
+    var l = HUE_LIGHTNESS;
+    var a = s * Math.min(l, 1 - l);
+    function channel(n) {
+      var k = (n + hue / 30) % 12;
+      var c = l - a * Math.max(-1, Math.min(k - 3, Math.min(9 - k, 1)));
+      return Math.round(255 * c).toString(16).padStart(2, "0");
+    }
+    return "#" + channel(0) + channel(8) + channel(4);
+  }
+
+  function hexToHue(hex) {
+    var m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
+    if (!m) return 45;
+    var value = m[1];
+    var r = parseInt(value.slice(0, 2), 16) / 255;
+    var g = parseInt(value.slice(2, 4), 16) / 255;
+    var b = parseInt(value.slice(4, 6), 16) / 255;
+    var max = Math.max(r, g, b);
+    var min = Math.min(r, g, b);
+    var d = max - min;
+    if (d === 0) return 0;
+    var h;
+    if (max === r) h = ((g - b) / d) % 6;
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60;
+    return (h + 360) % 360;
+  }
+
+  function placeHueKnob(hue) {
+    // 环中线半径 45px，圆心 (66, 66)
+    var rad = hue * Math.PI / 180;
+    hueKnob.style.left = (66 + 45 * Math.sin(rad)) + "px";
+    hueKnob.style.top = (66 - 45 * Math.cos(rad)) + "px";
+    hueKnob.style.background = hueToHex(hue);
+  }
+
+  function paintAmbient(color) {
+    var ext = el("exteriorSvg");
+    var itr = el("interiorSvg");
+    if (ext) ext.style.setProperty("--ambient-color", color);
+    if (itr) itr.style.setProperty("--ambient-color", color);
+
+    // 渐变 stop 用 JS 直接改：SVG 规范里 currentColor 在 <stop> 中的解析
+    // 各浏览器历史行为不一致，直接 setAttribute 最稳
+    ["cabinGradStop1", "cabinGradStop2", "ambientGradStop1", "ambientGradStop2"]
+      .forEach(function (id) {
+        var node = document.getElementById(id);
+        if (node) node.setAttribute("stop-color", color);
+      });
+  }
+
+  function applyAmbientColor(color, commit) {
+    if (typeof color !== "string" || !/^#[0-9a-fA-F]{6}$/.test(color)) return;
+    ambientColor = color.toLowerCase();
+    huePreview.style.background = ambientColor;
+    huePreview.style.boxShadow = "0 0 16px " + ambientColor;
+    hueHex.textContent = ambientColor;
+    var hue = hexToHue(ambientColor);
+    placeHueKnob(hue);
+    hueWheel.setAttribute("aria-valuenow", String(Math.round(hue)));
+    paintAmbient(ambientColor);
+    if (commit) setControl("interior_light_color", ambientColor);
+  }
+
+  function hueFromPointer(event) {
+    var rect = hueWheel.getBoundingClientRect();
+    var x = event.clientX - rect.left - rect.width / 2;
+    var y = event.clientY - rect.top - rect.height / 2;
+    var angle = Math.atan2(x, -y) * 180 / Math.PI;
+    return (angle + 360) % 360;
+  }
+
+  if (hueWheel) {
+    hueWheel.addEventListener("pointerdown", function (event) {
+      hueDragging = true;
+      try { hueWheel.setPointerCapture(event.pointerId); } catch (err) { /* 忽略 */ }
+      applyAmbientColor(hueToHex(hueFromPointer(event)), false);
+      event.preventDefault();
+    });
+    hueWheel.addEventListener("pointermove", function (event) {
+      if (!hueDragging) return;
+      applyAmbientColor(hueToHex(hueFromPointer(event)), false);
+    });
+    function endHueDrag(event) {
+      if (!hueDragging) return;
+      hueDragging = false;
+      applyAmbientColor(hueToHex(hueFromPointer(event)), true);
+    }
+    hueWheel.addEventListener("pointerup", endHueDrag);
+    hueWheel.addEventListener("pointercancel", function () { hueDragging = false; });
+
+    // 键盘可达性：左右方向键微调色相
+    hueWheel.addEventListener("keydown", function (event) {
+      var step = event.key === "ArrowRight" ? 6 : (event.key === "ArrowLeft" ? -6 : 0);
+      if (!step) return;
+      event.preventDefault();
+      applyAmbientColor(hueToHex((hexToHue(ambientColor) + step + 360) % 360), true);
+    });
+  }
 
   // ---------------- 控制抽屉 ----------------
   // 控制面板放进右侧抽屉，让中间的车图始终完整可见，不必上下滚动
@@ -1074,14 +1733,265 @@
     if (event.key === "Escape") setDrawer(false);
   });
 
-  // ---------------- 快捷指令 ----------------
-  CHIPS.forEach(function (text) {
+  // ---------------- 主题切换 ----------------
+  var THEME_KEY = "car-assistant-theme";
+  var currentTheme = localStorage.getItem(THEME_KEY) || "dark";
+
+  function applyTheme(theme) {
+    currentTheme = theme;
+    document.documentElement.setAttribute("data-theme", theme);
+    var btn = el("themeBtn");
+    if (btn) btn.textContent = theme === "dark" ? "🌙 深色" : "☀️ 浅色";
+    localStorage.setItem(THEME_KEY, theme);
+    if (map) setTimeout(function () { map.invalidateSize(); }, 80);
+  }
+
+  el("themeBtn").addEventListener("click", function () {
+    applyTheme(currentTheme === "dark" ? "light" : "dark");
+  });
+
+  // ---------------- 中栏 Tab ----------------
+  var tabs = document.querySelectorAll(".viz-tab");
+  var panels = { panelCar: el("panelCar"), panelMap: el("panelMap") };
+
+  function switchTab(panelId) {
+    tabs.forEach(function (tab) {
+      tab.classList.toggle("active", tab.dataset.panel === panelId);
+    });
+    Object.keys(panels).forEach(function (key) {
+      if (panels[key]) panels[key].hidden = (key !== panelId);
+    });
+    if (panelId === "panelMap") {
+      initMap();
+      setTimeout(function () { if (map) map.invalidateSize(); }, 90);
+    }
+  }
+
+  tabs.forEach(function (tab) {
+    tab.addEventListener("click", function () { switchTab(tab.dataset.panel); });
+  });
+
+  // ---------------- 地图（Leaflet + 高德瓦片）----------------
+  // 用高德瓦片而非 OSM：① 高德返回的坐标是 GCJ-02，只有配自家瓦片才能精确对齐，
+  // 用 WGS84(OSM) 底图会有几百米系统性偏移；② 实测 OSM 瓦片在本机直连超时。
+  var map = null;
+  var routeLayer = null;
+  var markerLayer = null;
+
+  function initMap() {
+    if (map || typeof L === "undefined") return map;
+    var container = el("map");
+    if (!container) return null;
+
+    map = L.map(container, { zoomControl: true, attributionControl: true })
+      .setView([31.2304, 121.4737], 12);
+
+    L.tileLayer(
+      "https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}",
+      { subdomains: ["1", "2", "3", "4"], maxZoom: 18, attribution: "地图数据 © 高德地图" }
+    ).addTo(map);
+
+    markerLayer = L.layerGroup().addTo(map);
+    return map;
+  }
+
+  function showMapEmpty(show) {
+    var node = el("mapEmpty");
+    if (node) node.hidden = !show;
+  }
+
+  function pinIcon(label, kind) {
+    return L.divIcon({
+      className: "",
+      html: '<div class="map-marker-pin map-marker-' + kind + '">' + label + "</div>",
+      iconSize: [22, 22],
+      iconAnchor: [11, 11]
+    });
+  }
+
+  function clearMap() {
+    if (routeLayer && map) { map.removeLayer(routeLayer); routeLayer = null; }
+    if (markerLayer) markerLayer.clearLayers();
+  }
+
+  function addMarker(lat, lng, label, kind, popup) {
+    if (!map || !markerLayer) return null;
+    var marker = L.marker([lat, lng], { icon: pinIcon(label, kind) }).addTo(markerLayer);
+    if (popup) marker.bindPopup(popup);
+    return marker;
+  }
+
+  function focusMap(bounds) {
+    if (!map || !bounds) return;
+    if (bounds.isValid && bounds.isValid()) {
+      map.fitBounds(bounds, { padding: [34, 34], maxZoom: 15 });
+    }
+  }
+
+  function drawRoute(data) {
+    if (!initMap()) return;
+    clearMap();
+
+    var poly = data.polyline || [];
+    var bounds = L.latLngBounds([]);
+
+    if (poly.length > 1) {
+      routeLayer = L.polyline(poly, { color: "#38bdf8", weight: 5, opacity: .9 }).addTo(map);
+      bounds.extend(routeLayer.getBounds());
+    }
+
+    if (data.origin) {
+      var carMarker = addMarker(data.origin.lat, data.origin.lng, "车", "car", "当前位置");
+      if (carMarker) bounds.extend(carMarker.getLatLng());
+    }
+    if (poly.length) {
+      var last = poly[poly.length - 1];
+      var endMarker = addMarker(last[0], last[1], "终", "poi", data.destination || "目的地");
+      if (endMarker) bounds.extend(endMarker.getLatLng());
+    }
+
+    showMapEmpty(false);
+    focusMap(bounds);
+    switchTab("panelMap");
+
+    setChip("chipMapRoute",
+      (data.destination || "路线") + " · " + data.distance_km + "km · " + data.duration_min + "分钟",
+      true);
+    setChip("chipMapPoi", "折线 " + poly.length + " 点", false);
+    var hint = el("mapHint");
+    if (hint) hint.textContent = "路线 · " + (data.destination || "");
+  }
+
+  function drawPois(data, kind) {
+    if (!initMap()) return;
+    clearMap();
+
+    var bounds = L.latLngBounds([]);
+    if (data.origin) {
+      var carMarker = addMarker(data.origin.lat, data.origin.lng, "车", "car", "当前位置");
+      if (carMarker) bounds.extend(carMarker.getLatLng());
+    }
+
+    var pois = data.pois || [];
+    pois.forEach(function (poi, index) {
+      var loc = poi.location || {};
+      if (loc.lat === undefined || loc.lng === undefined) return;
+      var popup = "<b>" + (poi.name || "") + "</b><br />" + (poi.address || "") +
+        (poi.distance_text ? "<br />距离 " + poi.distance_text : "");
+      var marker = addMarker(loc.lat, loc.lng, String(index + 1), kind, popup);
+      if (marker) bounds.extend(marker.getLatLng());
+    });
+
+    showMapEmpty(pois.length === 0);
+    focusMap(bounds);
+    if (pois.length) switchTab("panelMap");
+
+    setChip("chipMapRoute", data.destination ? "沿途 · " + data.destination : "附近搜索",
+      pois.length > 0);
+    setChip("chipMapPoi", (data.keyword || "地点") + " " + pois.length + " 个", pois.length > 0);
+    var hint = el("mapHint");
+    if (hint) hint.textContent = (data.keyword || "地点") + " · " + pois.length + " 个结果";
+  }
+
+  // 从对话的工具调用轨迹里提取坐标，画到地图上
+  function handleMapFromTrace(trace) {
+    if (!trace || !trace.length) return;
+    for (var i = trace.length - 1; i >= 0; i--) {
+      var tool = trace[i].tool;
+      var result = trace[i].result || {};
+      if (tool === "plan_route" && result.ok && (result.polyline || []).length) {
+        drawRoute(result);
+        return;
+      }
+      if (tool === "search_along_route" && result.ok) {
+        drawPois(result, "along");
+        return;
+      }
+      if (tool === "search_poi" && (result.pois || []).length) {
+        drawPois(result, "poi");
+        return;
+      }
+    }
+  }
+
+  // ---------------- 快捷指令（每次随机一组） ----------------
+  function shuffleArray(list) {
+    for (var i = list.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var tmp = list[i];
+      list[i] = list[j];
+      list[j] = tmp;
+    }
+    return list;
+  }
+
+  function allChipTexts() {
+    var all = [];
+    Object.keys(CHIP_POOL).forEach(function (group) {
+      all = all.concat(CHIP_POOL[group]);
+    });
+    return all;
+  }
+
+  function pickChips(count, exclude) {
+    var taken = exclude || [];
+    var picked = [];
+    // 先从打乱后的不同分类里各取一条，保证多样性
+    shuffleArray(Object.keys(CHIP_POOL).slice()).forEach(function (group) {
+      if (picked.length >= count) return;
+      var items = shuffleArray(CHIP_POOL[group].slice());
+      for (var i = 0; i < items.length; i++) {
+        if (taken.indexOf(items[i]) === -1 && picked.indexOf(items[i]) === -1) {
+          picked.push(items[i]);
+          break;
+        }
+      }
+    });
+    // 分类不够凑满时，再从全池补齐
+    if (picked.length < count) {
+      shuffleArray(allChipTexts()).forEach(function (text) {
+        if (picked.length < count && taken.indexOf(text) === -1 && picked.indexOf(text) === -1) {
+          picked.push(text);
+        }
+      });
+    }
+    return picked;
+  }
+
+  function currentChipTexts() {
+    return Array.prototype.map.call(
+      document.querySelectorAll("#chips .chip"),
+      function (node) { return node.textContent; }
+    );
+  }
+
+  function makeChip(text) {
     var button = document.createElement("button");
     button.className = "chip";
     button.textContent = text;
-    button.addEventListener("click", function () { send(text); });
-    el("chips").appendChild(button);
-  });
+    button.addEventListener("click", function () {
+      send(button.textContent);
+      // 用过之后换一条新的，这一组始终保持新鲜
+      var fresh = pickChips(1, currentChipTexts());
+      if (fresh.length) button.textContent = fresh[0];
+    });
+    return button;
+  }
+
+  function renderChips() {
+    var box = el("chips");
+    if (!box) return;
+    box.innerHTML = "";
+    pickChips(CHIP_COUNT).forEach(function (text) {
+      box.appendChild(makeChip(text));
+    });
+  }
+
+  var chipShuffleBtn = el("chipShuffle");
+  if (chipShuffleBtn) {
+    chipShuffleBtn.addEventListener("click", function () { renderChips(); });
+  }
+  renderChips();
 
   // ---------------- 消息渲染 ----------------
   function clearWelcome() {
@@ -1245,6 +2155,7 @@
       removeTyping();
       var body = addMessage("assistant", data.reply);
       renderTraces(body, data.trace);
+      handleMapFromTrace(data.trace);
       if (data.engine === "local") {
         var engine = el("engineBadge");
         engine.textContent = "引擎：本地规则";
@@ -1357,6 +2268,7 @@
   }
 
   // ---------------- 初始化 ----------------
+  applyTheme(currentTheme);
   loadVehicles();
   setInterval(function () { if (currentVehicleId) loadStatus(currentVehicleId); }, 60000);
 })();

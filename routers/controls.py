@@ -26,15 +26,23 @@ class ControlUpdateRequest(BaseModel):
         ...,
         description=(
             "控制项名称：seat_heating_rear / window_fl / window_fr / window_rl / window_rr "
-            "/ headlight / interior_light"
+            "/ headlight / interior_light / interior_light_color / ac_power / ac_temperature "
+            "/ ac_fan_level / ac_mode / seat_ventilation / air_circulation "
+            "/ door_lock / trunk / charge_port / sunroof"
         ),
         examples=["seat_heating_rear"],
     )
-    value: int | str = Field(
+    value: int | float | str = Field(
         ...,
         description=(
             "控制值：seat_heating_rear 取 0~3；车窗取 open/close/partial；"
-            "headlight 取 off/low/high/auto；interior_light 取 on/off"
+            "headlight 取 off/low/high/auto；interior_light 取 on/off；"
+            "interior_light_color 取十六进制颜色如 #3b82f6（也可传中文色名如 蓝色）；"
+            "ac_temperature 取 16~30（支持小数）；ac_fan_level 取 0~7；"
+            "ac_mode 取 auto/cool/heat/fan；seat_ventilation 取 0~3；"
+            "air_circulation 取 inner/outer；"
+            "door_lock 取 locked/unlocked；trunk 与 charge_port 取 open/closed；"
+            "sunroof 取 open/closed/partial"
         ),
         examples=[2],
     )

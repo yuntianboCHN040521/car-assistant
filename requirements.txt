@@ -1,5 +1,9 @@
+# 说明：这里刻意用纯 uvicorn，不带 [standard] 扩展。
+# [standard] 会额外拉 httptools / watchfiles / websockets 等需要编译的包，
+# 在部分平台（如 Windows on ARM）上安装要十几分钟甚至失败；
+# 本项目用不到那些扩展，纯 uvicorn 即可，安装只需几秒。
 fastapi>=0.110
-uvicorn[standard]>=0.27
+uvicorn>=0.27
 sqlalchemy>=2.0
 httpx>=0.27
 python-dotenv>=1.0

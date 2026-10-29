@@ -41,11 +41,14 @@ SYSTEM_PROMPT = """你是「小深」，一位车载智能座舱语音助手，�
 3. 查电量时可顺带给出一条贴心建议（例如电量低于 30% 提醒就近充电）。
 4. 涉及胎压时，正常范围是 2.3~2.6 bar；超出范围要主动提示检查。
 5. 回答导航类问题时，复述目的地、距离和预计耗时。
-6. **车辆控制**（均为模拟数据）：用户让你调整座椅加热、车窗、大灯、内饰灯时必须调用
-   对应的 set_* 工具，并在回复中确认执行结果；用户询问当前控制状态时调用
-   get_vehicle_controls。不要凭空声称已经设置成功。
+6. **车辆控制**（均为模拟数据）：用户让你调整座椅加热、车窗、大灯、内饰灯、空调、
+   座椅通风、内外循环、车门锁、后备箱、充电口盖、天窗时，必须调用对应的工具，
+   并在回复中确认执行结果；用户询问当前控制状态时调用 get_vehicle_controls。
+   不要凭空声称已经设置成功。
 7. 如果工具返回里带 ``error`` 字段或 ``ok=false``，说明操作没成功，
    必须如实告诉用户失败原因，**绝对不要编造距离、地点或"已完成"**。
+8. **区分"附近"和"沿途"**：用户要车辆当前位置周边的地点用 search_poi；
+   用户要"从A到B的路上"的地点（沿途酒店、沿途充电站）用 search_along_route。
 
 安全约束：不要引导用户在驾驶过程中进行任何需要手动操作的行为。"""
 
@@ -184,7 +187,10 @@ TOOLS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "set_interior_light",
-            "description": "控制车内内饰灯（阅读灯）的开关。",
+            "description": (
+                "控制车内氛围灯 / 内饰灯。可以开关，也可以换颜色。"
+                "用户说「氛围灯调成蓝色」「换个暖一点的颜色」时用 color 参数。"
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -192,9 +198,126 @@ TOOLS: list[dict[str, Any]] = [
                         "type": "string",
                         "enum": ["on", "off"],
                         "description": "on=打开，off=关闭",
+                    },
+                    "color": {
+                        "type": "string",
+                        "description": (
+                            "氛围灯颜色。优先用十六进制，如 #3b82f6；"
+                            "也可以直接用颜色名，如 蓝色、紫色、暖白、冰蓝、粉色"
+                        ),
+                    },
+                },
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "set_ac",
+            "description": (
+                "控制车载空调。所有参数都是可选的，只传需要改的项即可。"
+                "调温度 / 风量 / 模式时会自动开启空调。"
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "power": {"type": "string", "enum": ["on", "off"], "description": "空调开关"},
+                    "temperature": {"type": "number", "description": "设定温度，16~30 摄氏度"},
+                    "fan_level": {"type": "integer", "description": "风量 0~7，0 表示关风"},
+                    "mode": {
+                        "type": "string",
+                        "enum": ["auto", "cool", "heat", "fan"],
+                        "description": "auto=自动，cool=制冷，heat=制热，fan=送风",
+                    },
+                },
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "set_seat_ventilation",
+            "description": "控制前排座椅通风。0 表示关闭，1~3 表示由低到高。（注意：后排加热用 set_seat_heating_rear）",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "level": {"type": "integer", "enum": [0, 1, 2, 3], "description": "通风档位，0=关闭"},
+                },
+                "required": ["level"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "set_air_circulation",
+            "description": "切换空调空气循环模式。inner=内循环，outer=外循环。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "mode": {
+                        "type": "string",
+                        "enum": ["inner", "outer"],
+                        "description": "inner=内循环，outer=外循环",
                     }
                 },
-                "required": ["state"],
+                "required": ["mode"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "set_body_control",
+            "description": "控制车身部件：车门锁、后备箱、充电口盖、天窗。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "item": {
+                        "type": "string",
+                        "enum": ["door_lock", "trunk", "charge_port", "sunroof"],
+                        "description": (
+                            "door_lock=车门锁，trunk=后备箱，charge_port=充电口盖，sunroof=天窗"
+                        ),
+                    },
+                    "state": {
+                        "type": "string",
+                        "description": (
+                            "目标状态。door_lock 取 locked/unlocked；"
+                            "trunk 与 charge_port 取 open/closed；"
+                            "sunroof 取 open/closed/partial"
+                        ),
+                    },
+                },
+                "required": ["item", "state"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_along_route",
+            "description": (
+                "沿途搜索：在【从当前位置到目的地的整条路线】上找某类地点，"
+                "例如沿途充电站、沿途酒店、服务区、餐厅。"
+                "当用户说「找沿途的XX」「路上有没有XX」「去XX的路上顺便找YY」时调用。"
+                "如果用户只是要车辆【当前位置附近】的地点，请用 search_poi，不要用这个。"
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "destination": {
+                        "type": "string",
+                        "description": "这条路的终点，例如：深圳、杭州西湖、上海虹桥火车站",
+                    },
+                    "keyword": {
+                        "type": "string",
+                        "description": "沿途要找什么，例如：充电站、酒店、服务区、餐厅",
+                    },
+                },
+                "required": ["destination", "keyword"],
             },
         },
     },
@@ -273,7 +396,7 @@ _DESTINATION_NOISE = [
 # --------------------------------------------------------------------------
 # 车辆控制（本地规则引擎解析用）
 # --------------------------------------------------------------------------
-_INTERIOR_WORDS = ("内饰灯", "阅读灯", "车内灯", "车厢灯")
+_INTERIOR_WORDS = ("内饰灯", "阅读灯", "车内灯", "车厢灯", "氛围灯")
 _HEADLIGHT_WORDS = ("大灯", "远光", "近光", "前照灯", "车灯")
 _WINDOW_WORDS = ("车窗", "窗户", "玻璃")
 _SEAT_HEATING_WORDS = ("座椅加热", "后排加热", "加热")
@@ -351,6 +474,159 @@ def _parse_interior_state(text: str) -> str | None:
     return None
 
 
+def _parse_ambient_color(text: str) -> str | None:
+    """从文本里识别氛围灯颜色，返回 ``#rrggbb``；识别不到返回 None。
+
+    复用服务层的归一化逻辑（支持十六进制 / 中文颜色名 / 英文颜色名）。
+    """
+    from services.controls import normalize_ambient_color
+
+    return normalize_ambient_color(text)
+
+
+# --------------------------------------------------------------------------
+# 空调 / 座椅通风 / 内外循环 / 车身 / 沿途搜索（本地规则引擎用）
+# --------------------------------------------------------------------------
+_AC_WORDS = ("空调", "温度", "风速", "风量", "制冷", "制热", "暖风", "冷风", "冷气", "暖气", "送风")
+_SEAT_VENT_WORDS = ("座椅通风", "通风")
+_CIRCULATION_WORDS = ("内循环", "外循环")
+_ALONG_WORDS = ("沿途", "路上", "沿线", "途中", "顺路")
+
+# 车身部件 -> 触发词（按顺序匹配，长词优先）
+_BODY_WORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("charge_port", ("充电口", "充电盖", "充电插口")),
+    ("door_lock", ("车门锁", "车门", "锁车", "上锁", "解锁", "车锁")),
+    ("trunk", ("后备箱", "后备厢", "尾箱")),
+    ("sunroof", ("天窗",)),
+)
+
+_DIGITS: dict[str, int] = {
+    "零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7,
+    "0": 0, "1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7,
+}
+
+_ALONG_KEYWORDS = ("充电站", "充电桩", "酒店", "服务区", "餐厅", "加油站", "停车场", "便利店", "商场")
+
+
+def _parse_temperature(text: str) -> float | None:
+    """解析空调温度，例如「26度」「调到 24.5 度」。"""
+    match = re.search(r"(\d{2}(?:\.\d)?)\s*(?:度|℃|摄氏)", text)
+    if not match:
+        match = re.search(r"(?:温度|调到|设为|设置|调成)\D{0,4}(\d{2}(?:\.\d)?)", text)
+    if match:
+        try:
+            return float(match.group(1))
+        except ValueError:
+            return None
+    return None
+
+
+def _parse_fan_level(text: str) -> int | None:
+    """解析风量档位（0~7）。"""
+    match = re.search(r"风[量速]\D{0,4}([0-7零一二两三四五六七])", text)
+    if match:
+        return _DIGITS.get(match.group(1))
+    if any(word in text for word in ("最大", "开到最大", "调到最大")):
+        return 7
+    if "最小" in text:
+        return 1
+    return None
+
+
+def _parse_vent_level(text: str) -> int | None:
+    """解析座椅通风档位（0~3）。未指定档位时，'打开'默认 2 档。"""
+    match = re.search(r"([0-3零一二两三])\s*档", text)
+    if match:
+        return _DIGITS.get(match.group(1))
+    if any(verb in text for verb in _CLOSE_VERBS):
+        return 0
+    if any(verb in text for verb in _OPEN_VERBS) or "开" in text:
+        return 2
+    return None
+
+
+def _detect_ac(text: str) -> tuple[str, Any] | None:
+    """识别空调指令，返回 (参数名, 值)。"""
+    temperature = _parse_temperature(text)
+    if not any(word in text for word in _AC_WORDS) and temperature is None:
+        return None
+
+    # 明确的开关说法优先
+    if re.search(r"(打开|开启|开)空调", text):
+        return ("power", "on")
+    if re.search(r"(关闭|关掉|关上|关)空调", text):
+        return ("power", "off")
+
+    if temperature is not None:
+        return ("temperature", temperature)
+
+    if any(verb in text for verb in _CLOSE_VERBS) and "空调" in text:
+        return ("power", "off")
+
+    if "制冷" in text or "冷气" in text or "冷风" in text:
+        return ("mode", "cool")
+    if "制热" in text or "暖风" in text or "暖气" in text:
+        return ("mode", "heat")
+    if "送风" in text:
+        return ("mode", "fan")
+
+    fan = _parse_fan_level(text)
+    if fan is not None:
+        return ("fan_level", fan)
+
+    if any(verb in text for verb in _OPEN_VERBS) or "开" in text:
+        return ("power", "on")
+    return None
+
+
+def _detect_body(text: str) -> tuple[str, str] | None:
+    """识别车身指令，返回 (部件, 状态)。"""
+    item: str | None = None
+    for name, words in _BODY_WORDS:
+        if any(word in text for word in words):
+            item = name
+            break
+    if item is None:
+        return None
+
+    if item == "door_lock":
+        if any(word in text for word in ("解锁", "开锁", "打开")):
+            return (item, "unlocked")
+        if any(word in text for word in ("上锁", "锁车", "锁上", "关闭", "锁")):
+            return (item, "locked")
+        return None
+
+    if item == "sunroof" and "半开" in text:
+        return (item, "partial")
+    if any(verb in text for verb in _CLOSE_VERBS):
+        return (item, "closed")
+    if any(verb in text for verb in _OPEN_VERBS) or "开" in text:
+        return (item, "open")
+    return None
+
+
+def _extract_along_keyword(text: str) -> str:
+    for keyword in _ALONG_KEYWORDS:
+        if keyword in text:
+            return keyword
+    return "充电站"
+
+
+def _find_last_destination(messages: list[dict[str, Any]]) -> str | None:
+    """从对话历史里回溯最近一次导航目的地，供「沿途搜索」补全参数。"""
+    for message in reversed(messages):
+        if message.get("role") != "user":
+            continue
+        text = str(message.get("content") or "")
+        if any(word in text for word in _ALONG_WORDS):
+            continue
+        if any(trigger in text for trigger in _ROUTE_TRIGGERS):
+            candidate = _extract_destination(text)
+            if candidate and candidate != "最近的充电站":
+                return candidate
+    return None
+
+
 def _last_user_message(messages: list[dict[str, Any]]) -> str:
     for message in reversed(messages):
         if message.get("role") == "user":
@@ -363,9 +639,30 @@ def detect_intent(text: str) -> str | None:
     if not text:
         return None
 
+    # ---- 沿途搜索必须排在 search_poi 之前（"沿途酒店"里含 POI 关键词"酒店"）----
+    if any(word in text for word in _ALONG_WORDS):
+        return "search_along_route"
+
+    # ---- 空调 / 座椅通风 / 内外循环 ----
+    if any(word in text for word in _CIRCULATION_WORDS):
+        return "set_air_circulation"
+    if any(word in text for word in _SEAT_VENT_WORDS):
+        return "set_seat_ventilation" if _parse_vent_level(text) is not None else "get_vehicle_controls"
+    if any(word in text for word in _AC_WORDS):
+        return "set_ac" if _detect_ac(text) is not None else "get_vehicle_controls"
+
+    # ---- 车身 ----
+    if _detect_body(text) is not None:
+        return "set_body_control"
+    # _BODY_WORDS 是 ((部件名, 触发词元组), ...)，必须两层解包
+    if any(word in text for _item, words in _BODY_WORDS for word in words):
+        return "get_vehicle_controls"
+
     # ---- 车辆控制优先，避免「关闭内饰灯」被后面的规则截走 ----
     if any(word in text for word in _INTERIOR_WORDS):
-        return "set_interior_light" if _parse_interior_state(text) else "get_vehicle_controls"
+        if _parse_interior_state(text) is not None or _parse_ambient_color(text) is not None:
+            return "set_interior_light"
+        return "get_vehicle_controls"
     if any(word in text for word in _HEADLIGHT_WORDS):
         return "set_headlight" if _parse_headlight_state(text) else "get_vehicle_controls"
     if any(word in text for word in _WINDOW_WORDS):
@@ -387,12 +684,24 @@ def detect_intent(text: str) -> str | None:
     return None
 
 
-def build_arguments(intent: str, text: str) -> dict[str, Any]:
-    """为识别出的意图构造工具参数。"""
+def build_arguments(
+    intent: str,
+    text: str,
+    messages: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """为识别出的意图构造工具参数。
+
+    :param messages: 完整会话消息，供「沿途搜索」回溯上文的目的地。
+    """
     if intent == "search_poi":
         return {"keyword": _extract_poi_keyword(text)}
     if intent == "plan_route":
         return {"destination": _extract_destination(text)}
+    if intent == "search_along_route":
+        return {
+            "destination": _find_last_destination(messages or []) or "最近的充电站",
+            "keyword": _extract_along_keyword(text),
+        }
     if intent == "set_seat_heating_rear":
         level = _parse_seat_level(text)
         return {"level": level if level is not None else 0}
@@ -404,7 +713,25 @@ def build_arguments(intent: str, text: str) -> dict[str, Any]:
     if intent == "set_headlight":
         return {"state": _parse_headlight_state(text) or "auto"}
     if intent == "set_interior_light":
-        return {"state": _parse_interior_state(text) or "off"}
+        arguments: dict[str, Any] = {}
+        state = _parse_interior_state(text)
+        if state is not None:
+            arguments["state"] = state
+        color = _parse_ambient_color(text)
+        if color is not None:
+            arguments["color"] = color
+        return arguments
+    if intent == "set_ac":
+        detected = _detect_ac(text)
+        return {detected[0]: detected[1]} if detected else {}
+    if intent == "set_seat_ventilation":
+        level = _parse_vent_level(text)
+        return {"level": level if level is not None else 2}
+    if intent == "set_air_circulation":
+        return {"mode": "inner" if "内循环" in text else "outer"}
+    if intent == "set_body_control":
+        detected = _detect_body(text)
+        return {"item": detected[0], "state": detected[1]} if detected else {}
     return {}
 
 
@@ -511,23 +838,87 @@ def _compose_controls_reply(result: dict[str, Any]) -> str:
         for position, state in windows.items()
     )
     interior = "已打开" if result.get("interior_light") == "on" else "已关闭"
+    if result.get("interior_light") == "on" and result.get("interior_light_color"):
+        interior += f"（{result.get('interior_light_color')}）"
+
+    climate: dict[str, Any] = result.get("climate") or {}
+    body: dict[str, Any] = result.get("body") or {}
+
+    if climate.get("power") == "on":
+        climate_text = (
+            f"空调{AC_MODE_TEXT.get(climate.get('mode'), climate.get('mode'))}"
+            f"{climate.get('temperature')}℃、{climate.get('fan_level')} 档风"
+            f"、{'内循环' if climate.get('circulation') == 'inner' else '外循环'}"
+        )
+    else:
+        climate_text = "空调已关闭"
+    if climate.get("seat_ventilation"):
+        climate_text += f"，前排座椅通风 {climate.get('seat_ventilation')} 档"
+
+    body_text = "、".join(
+        f"{BODY_TEXT[key].get(body.get(key), body.get(key))}"
+        for key in ("door_lock", "trunk", "charge_port", "sunroof")
+        if key in body
+    )
+
     return (
-        f"当前车辆控制状态：后排加热 {result.get('seat_heating_rear')} 档，"
+        f"当前车辆状态：后排加热 {result.get('seat_heating_rear')} 档，"
         f"车窗{window_text or '未知'}，"
         f"大灯{_HEADLIGHT_TEXT.get(result.get('headlight'), result.get('headlight'))}，"
-        f"内饰灯{interior}。"
+        f"内饰灯{interior}；"
+        f"{climate_text}；"
+        f"{body_text or '车身状态未知'}。"
     )
+
+
+AC_MODE_TEXT = {"auto": "自动", "cool": "制冷", "heat": "制热", "fan": "送风"}
+BODY_TEXT: dict[str, dict[str, str]] = {
+    "door_lock": {"locked": "车门已上锁", "unlocked": "车门已解锁"},
+    "trunk": {"open": "后备箱开启", "closed": "后备箱关闭"},
+    "charge_port": {"open": "充电口盖开启", "closed": "充电口盖关闭"},
+    "sunroof": {"open": "天窗开启", "closed": "天窗关闭", "partial": "天窗半开"},
+}
+
+
+def _compose_along_route_reply(result: dict[str, Any]) -> str:
+    """search_along_route 的回复。"""
+    if not result.get("ok", True):
+        return f"抱歉，{result.get('error') or '沿途搜索没能完成'}"
+
+    keyword = result.get("keyword") or "地点"
+    pois = result.get("pois") or []
+    if not pois:
+        return f"沿这条路线没有搜到{keyword}。"
+
+    items = [
+        f"{index}. {poi.get('name')}（{poi.get('address') or '地址未知'}）"
+        for index, poi in enumerate(pois[:5], 1)
+    ]
+    text = (
+        f"从当前位置到「{result.get('destination')}」全程约 {result.get('distance_km')} 公里，"
+        f"沿途为你找到 {len(pois)} 个{keyword}："
+        + "；".join(items)
+        + "。"
+    )
+    if result.get("source") == "mock":
+        text += "（离线模拟数据，仅供参考）"
+    return text
 
 
 _COMPOSERS: dict[str, Callable[[dict[str, Any]], str]] = {
     "get_vehicle_status": _compose_status_reply,
     "search_poi": _compose_poi_reply,
     "plan_route": _compose_route_reply,
+    "search_along_route": _compose_along_route_reply,
     "get_vehicle_controls": _compose_controls_reply,
     "set_seat_heating_rear": _compose_control_action_reply,
     "set_window": _compose_control_action_reply,
     "set_headlight": _compose_control_action_reply,
     "set_interior_light": _compose_control_action_reply,
+    "set_ac": _compose_control_action_reply,
+    "set_seat_ventilation": _compose_control_action_reply,
+    "set_air_circulation": _compose_control_action_reply,
+    "set_body_control": _compose_control_action_reply,
 }
 
 _CHITCHAT_REPLY = (
@@ -548,7 +939,7 @@ async def _run_local(
     if intent is None:
         reply = _CHITCHAT_REPLY
     else:
-        arguments = build_arguments(intent, user_text)
+        arguments = build_arguments(intent, user_text, messages)
         result = await tool_executor(intent, arguments)
         trace.append({"tool": intent, "arguments": arguments, "result": result})
         composer = _COMPOSERS.get(intent)
@@ -592,6 +983,10 @@ _GUARDED_TOOLS: tuple[str, ...] = (
     "set_window",
     "set_headlight",
     "set_interior_light",
+    "set_ac",
+    "set_seat_ventilation",
+    "set_air_circulation",
+    "set_body_control",
 )
 
 
@@ -625,7 +1020,7 @@ async def _run_guarded_fallback(
         "模型未调用 %s，触发安全网兜底（用户输入：%s）", intent, user_text
     )
 
-    arguments = build_arguments(intent, user_text)
+    arguments = build_arguments(intent, user_text, messages)
     try:
         result = await tool_executor(intent, arguments)
     except Exception:  # noqa: BLE001 —— 兜底失败时保留模型原始回复

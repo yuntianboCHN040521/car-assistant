@@ -31,6 +31,11 @@ class RouteResponse(BaseModel):
     resolved_via: str | None = Field(
         default=None, description="geocode：按地址解析；poi：先搜 POI 再规划"
     )
+    origin: dict[str, float] | None = Field(default=None, description="起点经纬度 {lng, lat}")
+    target: dict[str, float] | None = Field(default=None, description="终点经纬度 {lng, lat}")
+    polyline: list[list[float]] = Field(
+        default_factory=list, description="路线折线，[[lat, lng], ...]，供地图绘制"
+    )
 
 
 @router.post("/route", response_model=RouteResponse, summary="规划驾车路线")
@@ -65,4 +70,7 @@ async def create_route(
         route=result["route"],
         source=result.get("source"),
         resolved_via=result.get("resolved_via"),
+        origin=result.get("origin"),
+        target=result.get("target"),
+        polyline=result.get("polyline") or [],
     )

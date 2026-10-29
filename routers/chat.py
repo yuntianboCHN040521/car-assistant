@@ -165,7 +165,49 @@ async def chat(payload: ChatRequest, db: Session = Depends(get_db)) -> ChatRespo
 
         if name == "set_interior_light":
             return controls_service.set_interior_light(
-                db, vehicle.vehicle_id, arguments.get("state")
+                db,
+                vehicle.vehicle_id,
+                state=arguments.get("state"),
+                color=arguments.get("color"),
+            )
+
+        # ---------- 空调与车身 ----------
+        if name == "set_ac":
+            return controls_service.set_ac(
+                db,
+                vehicle.vehicle_id,
+                power=arguments.get("power"),
+                temperature=arguments.get("temperature"),
+                fan_level=arguments.get("fan_level"),
+                mode=arguments.get("mode"),
+            )
+
+        if name == "set_seat_ventilation":
+            return controls_service.set_seat_ventilation(
+                db, vehicle.vehicle_id, arguments.get("level")
+            )
+
+        if name == "set_air_circulation":
+            return controls_service.set_air_circulation(
+                db, vehicle.vehicle_id, arguments.get("mode")
+            )
+
+        if name == "set_body_control":
+            return controls_service.set_body_control(
+                db,
+                vehicle.vehicle_id,
+                arguments.get("item"),
+                arguments.get("state"),
+            )
+
+        # ---------- 沿途搜索 ----------
+        if name == "search_along_route":
+            destination = str(arguments.get("destination") or "").strip()
+            keyword = str(arguments.get("keyword") or "").strip()
+            if not destination or not keyword:
+                return {"error": "沿途搜索需要同时提供目的地和关键词"}
+            return await amap.search_along_route(
+                destination=destination, keyword=keyword, origin=origin
             )
 
         logger.warning("未知工具调用: %s", name)
