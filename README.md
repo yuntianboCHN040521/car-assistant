@@ -1,5 +1,7 @@
 # 智能座舱助手（Web 模拟版）
 
+![智能座舱助手界面](preview.png)
+
 在浏览器里模拟车载语音助手：支持**多轮对话**、**车辆状态查询**与**地图路线规划**。
 后端用 FastAPI + SQLite，对话理解走 DeepSeek Function Calling，地图能力走高德 Web API，
 前端是单文件 HTML + Web Speech API 语音输入。
