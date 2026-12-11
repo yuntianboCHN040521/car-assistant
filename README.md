@@ -2,6 +2,20 @@
 
 ![智能座舱助手界面](preview.png)
 
+## 🎮 在线体验（无需安装）
+
+# 👉 https://yuntianboCHN040521.github.io/car-assistant/
+
+纯前端离线演示版：**不需要 Python、不需要后端、不需要 API Key**，浏览器打开即用。
+对话使用关键词匹配（不调用大模型），数据为模拟。
+
+也可以下载仓库后直接双击 **`static/demo.html`** 离线体验。
+
+> 完整版（真实 DeepSeek 大模型 + 高德地图 API + SQLite 多轮记忆）需要本地启动后端，
+> 见下方「快速开始」。
+
+---
+
 在浏览器里模拟车载语音助手：支持**多轮对话**、**车辆状态查询**与**地图路线规划**。
 后端用 FastAPI + SQLite，对话理解走 DeepSeek Function Calling，地图能力走高德 Web API，
 前端是单文件 HTML + Web Speech API 语音输入。

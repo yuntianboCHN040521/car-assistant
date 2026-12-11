@@ -1,0 +1,2586 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>【离线演示】智能座舱助手 · Car Assistant</title>
+<link rel="stylesheet" href="/static/vendor/leaflet/dist/leaflet.css" />
+<style>
+  :root {
+    --bg: #080b14;
+    --panel: #0f1524;
+    --panel-2: #141c30;
+    --border: #212c47;
+    --border-soft: #1a2338;
+    --text: #e8edf9;
+    --dim: #8b96b4;
+    --faint: #5d6884;
+    --accent: #38bdf8;
+    --accent-2: #22d3ee;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #f87171;
+    --purple: #a78bfa;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Inter", "Noto Sans SC", -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+  body::before {
+    content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(700px 500px at 12% -5%, rgba(56, 189, 248, .12), transparent 60%),
+      radial-gradient(600px 500px at 95% 5%, rgba(167, 139, 250, .10), transparent 55%);
+  }
+
+  .app { position: relative; z-index: 1; display: grid; grid-template-columns: 300px 560px 1fr; height: 100vh; }
+
+  /* ============ 侧边栏：车辆仪表盘 ============ */
+  .sidebar {
+    background: var(--panel);
+    border-right: 1px solid var(--border-soft);
+    padding: 18px;
+    display: flex; flex-direction: column; gap: 16px;
+    overflow-y: auto;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand .logo {
+    width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center;
+    background: linear-gradient(135deg, var(--accent), var(--purple));
+    font-size: 17px; color: #04121c; font-weight: 800;
+  }
+  .brand h1 { font-size: 1rem; font-weight: 700; letter-spacing: -.01em; }
+  .brand p { font-size: .7rem; color: var(--faint); }
+
+  .card {
+    background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 14px;
+  }
+  .card .label {
+    font-size: .68rem; text-transform: uppercase; letter-spacing: .09em;
+    color: var(--faint); font-weight: 700; margin-bottom: 10px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  select {
+    background: var(--panel); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 10px; font-size: .82rem; width: 100%; cursor: pointer;
+    font-family: inherit;
+  }
+  select:focus { outline: none; border-color: var(--accent); }
+
+  .battery-row { display: flex; align-items: baseline; gap: 6px; margin-bottom: 8px; }
+  .battery-value { font-size: 2.1rem; font-weight: 800; letter-spacing: -.03em; line-height: 1; }
+  .battery-unit { font-size: .85rem; color: var(--dim); font-weight: 600; }
+  .battery-bar { height: 7px; border-radius: 99px; background: #0a1120; overflow: hidden; margin-bottom: 12px; }
+  .battery-fill { height: 100%; border-radius: 99px; transition: width .5s ease, background .3s ease; }
+
+  .metric-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .metric { background: #0c1220; border: 1px solid var(--border-soft); border-radius: 10px; padding: 10px; }
+  .metric .m-label { font-size: .66rem; color: var(--faint); margin-bottom: 3px; }
+  .metric .m-value { font-size: .95rem; font-weight: 700; }
+  .metric .m-value small { font-size: .68rem; color: var(--dim); font-weight: 500; }
+
+  .tires { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .tire {
+    background: #0c1220; border: 1px solid var(--border-soft); border-radius: 10px;
+    padding: 9px 10px; display: flex; justify-content: space-between; align-items: center;
+  }
+  .tire .t-pos { font-size: .68rem; color: var(--faint); }
+  .tire .t-val { font-size: .88rem; font-weight: 700; }
+  .tire.warn { border-color: rgba(248, 113, 113, .5); background: rgba(248, 113, 113, .08); }
+  .tire.warn .t-val { color: var(--red); }
+
+  .coord { font-size: .72rem; color: var(--dim); font-family: ui-monospace, "SF Mono", Consolas, monospace; }
+  .row-between { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+
+  .mini-btn {
+    background: var(--panel); border: 1px solid var(--border); color: var(--dim);
+    border-radius: 8px; padding: 5px 10px; font-size: .72rem; cursor: pointer;
+    font-family: inherit; transition: all .15s ease; font-weight: 600;
+  }
+  .mini-btn:hover { color: var(--text); border-color: var(--accent); }
+
+  .legend { font-size: .68rem; color: var(--faint); line-height: 1.6; }
+  .legend b { color: var(--dim); }
+
+  /* ============ 车辆控制面板 ============ */
+  .ctrl-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .ctrl-label { font-size: .74rem; color: var(--dim); font-weight: 600; white-space: nowrap; }
+  .seg { display: flex; gap: 4px; flex: 1; justify-content: flex-end; }
+  .seg button {
+    flex: 1; max-width: 52px; padding: 5px 0; font-size: .7rem; border-radius: 7px;
+    cursor: pointer; border: 1px solid var(--border); background: var(--panel);
+    color: var(--dim); font-family: inherit; font-weight: 600; transition: all .15s ease;
+  }
+  .seg button:hover { color: var(--text); border-color: var(--accent); }
+  .seg button.active {
+    background: linear-gradient(135deg, var(--accent), #6366f1);
+    color: #04121c; border-color: transparent;
+  }
+  .windows { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+  .win {
+    display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    border: 1px solid var(--border); background: var(--panel); border-radius: 9px;
+    padding: 7px 9px; cursor: pointer; font-family: inherit; font-size: .7rem;
+    color: var(--dim); transition: all .15s ease;
+  }
+  .win:hover { border-color: var(--accent); }
+  .win small { font-size: .66rem; font-weight: 700; color: var(--faint); }
+  .win.state-open { border-color: rgba(56, 189, 248, .5); background: rgba(56, 189, 248, .08); }
+  .win.state-open small { color: var(--accent); }
+  .win.state-partial { border-color: rgba(251, 191, 36, .5); background: rgba(251, 191, 36, .08); }
+  .win.state-partial small { color: var(--amber); }
+  .ctrl-divider { height: 1px; background: var(--border-soft); margin: 12px 0; }
+
+  /* ============ 中栏：车辆可视化 ============ */
+  .viz {
+    background: rgba(10, 14, 24, .42);
+    border-right: 1px solid var(--border-soft);
+    padding: 18px;
+    display: flex; flex-direction: column; gap: 16px;
+    overflow-y: auto;
+  }
+  .viz::-webkit-scrollbar { width: 8px; }
+  .viz::-webkit-scrollbar-thumb { background: #1e2942; border-radius: 99px; }
+  .viz .card { padding: 13px; }
+
+  /* 两张示意图并排：纵向只需约 530px，一屏可完整看到，无需滚动 */
+  .viz-row { display: flex; gap: 12px; align-items: flex-start; }
+  /* 固定宽度，避免状态标签的 max-content 把右侧卡片挤扁 */
+  .viz-exterior { flex: 0 0 200px; width: 200px; }
+  .viz-interior { flex: 1 1 auto; min-width: 0; }
+  .viz-exterior .viz-status { gap: 5px; }
+  .viz-exterior .viz-chip { font-size: .62rem; padding: 3px 7px; }
+
+  /* 状态标签行 */
+  .viz-status { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 11px; }
+  .viz-chip {
+    font-size: .66rem; padding: 3px 9px; border-radius: 99px; white-space: nowrap;
+    border: 1px solid var(--border); background: var(--panel); color: var(--dim);
+    transition: all .25s ease;
+  }
+  .viz-chip.on { color: var(--accent-2); border-color: rgba(34, 211, 238, .45); background: rgba(34, 211, 238, .1); }
+  .viz-chip.warm { color: var(--amber); border-color: rgba(251, 191, 36, .45); background: rgba(251, 191, 36, .1); }
+
+  /* ============ 车辆示意 SVG ============ */
+  .car-svg { display: block; width: 100%; height: auto; }
+  #exteriorSvg { width: 168px; margin: 0 auto; }
+
+  /* ---- 外观俯视图 ---- */
+  #exteriorSvg .body { fill: #131b2c; stroke: #2b3a5c; stroke-width: 2; }
+  #exteriorSvg .glass { fill: #0d1524; stroke: #243049; stroke-width: 1.5; transition: all .3s ease; }
+  #exteriorSvg .roof { fill: #161f33; stroke: #243049; stroke-width: 1.2; }
+  #exteriorSvg .seat-zone { fill: #1a2338; stroke: #2b3a5c; stroke-width: 1.4; transition: all .35s ease; }
+  #exteriorSvg .lens { fill: #1b2437; stroke: #2b3a5c; stroke-width: 1.5; transition: all .3s ease; }
+  #exteriorSvg .tail { fill: #2a1520; stroke: #3a1f2c; transition: all .3s ease; }
+  #exteriorSvg .cabin-light { fill: #1b2437; transition: all .3s ease; }
+  #exteriorSvg .cabin-glow { fill: url(#cabinGrad); opacity: 0; transition: opacity .35s ease; }
+  #exteriorSvg .beam { opacity: 0; transition: opacity .35s ease; }
+  #exteriorSvg .beam-near, #exteriorSvg .beam-far { fill: url(#beamGrad); }
+
+  /* 大灯四态 */
+  #exteriorSvg.hl-off .lens { fill: #161d2e; stroke: #26314d; }
+  #exteriorSvg.hl-auto .lens { fill: #0d3a4a; stroke: #22d3ee; filter: drop-shadow(0 0 5px rgba(34, 211, 238, .7)); }
+  #exteriorSvg.hl-low .lens { fill: #fbbf24; stroke: #fcd34d; filter: drop-shadow(0 0 8px rgba(251, 191, 36, .85)); }
+  #exteriorSvg.hl-high .lens { fill: #fef3c7; stroke: #fde68a; filter: drop-shadow(0 0 13px rgba(253, 224, 71, 1)); }
+  #exteriorSvg.hl-low .tail, #exteriorSvg.hl-high .tail { fill: #5a1b28; stroke: #b91c1c; }
+  #exteriorSvg.hl-low .beam-near { opacity: .5; }
+  #exteriorSvg.hl-high .beam-near { opacity: .62; }
+  #exteriorSvg.hl-high .beam-far { opacity: .5; }
+
+  /* 车窗开闭 */
+  #exteriorSvg .glass.open { fill: #0e4f63; stroke: #22d3ee; filter: drop-shadow(0 0 5px rgba(34, 211, 238, .55)); }
+  #exteriorSvg .glass.partial { fill: #4a3a12; stroke: #fbbf24; }
+
+  /* 内饰灯 */
+  #exteriorSvg.light-on .cabin-light {
+    fill: var(--ambient-color, #fcd34d);
+    filter: drop-shadow(0 0 9px var(--ambient-color, #fcd34d));
+  }
+  #exteriorSvg.light-on .cabin-glow { opacity: 1; }
+
+  /* 后排加热（档位越高越红） */
+  #exteriorSvg.heat-1 .seat-zone { fill: rgba(251, 146, 60, .35); stroke: #fb923c; }
+  #exteriorSvg.heat-2 .seat-zone { fill: rgba(249, 115, 22, .5); stroke: #f97316; filter: drop-shadow(0 0 9px rgba(249, 115, 22, .75)); }
+  #exteriorSvg.heat-3 .seat-zone { fill: rgba(239, 68, 68, .55); stroke: #ef4444; filter: drop-shadow(0 0 14px rgba(239, 68, 68, .9)); }
+  #exteriorSvg.heat-1 .seat-zone,
+  #exteriorSvg.heat-2 .seat-zone,
+  #exteriorSvg.heat-3 .seat-zone { animation: heatPulse 2.2s ease-in-out infinite; }
+  @keyframes heatPulse { 0%, 100% { opacity: 1; } 50% { opacity: .6; } }
+
+  /* ---- 车内视角 ---- */
+  #interiorSvg .cabin { fill: #0c1220; transition: fill .35s ease; }
+  #interiorSvg .windshield { fill: url(#skyGrad); stroke: #243049; stroke-width: 1.5; }
+  #interiorSvg .pillar { stroke: #1a2334; stroke-width: 7; stroke-linecap: round; }
+  #interiorSvg .dash { fill: #131b2c; stroke: #243049; stroke-width: 1.2; }
+  #interiorSvg .screen { fill: #0b1220; stroke: #2b3a5c; stroke-width: 1.5; }
+  #interiorSvg .screen-inner { fill: #0e2233; }
+  #interiorSvg .vent { fill: #0d1524; stroke: #243049; }
+  #interiorSvg .cluster { fill: #0b1220; stroke: #243049; }
+  #interiorSvg .wheel-ring { fill: none; stroke: #2b3a5c; stroke-width: 9; }
+  #interiorSvg .wheel-spoke { stroke: #2b3a5c; stroke-width: 8; stroke-linecap: round; }
+  #interiorSvg .wheel-hub { fill: #1a2334; stroke: #33425f; stroke-width: 2; }
+  #interiorSvg .seat-back { fill: #141d30; stroke: #243049; stroke-width: 1.2; }
+  #interiorSvg .headrest { fill: #182338; stroke: #243049; stroke-width: 1.2; }
+  #interiorSvg .bench { fill: #141d30; stroke: #243049; stroke-width: 1.4; }
+  #interiorSvg .bench-split { stroke: #243049; stroke-width: 2; }
+  #interiorSvg .bench-glow { fill: url(#benchGrad); opacity: 0; transition: opacity .4s ease; }
+  #interiorSvg .ambient { fill: url(#ambientGrad); opacity: 0; transition: opacity .4s ease; }
+
+  /* 内饰灯氛围 */
+  #interiorSvg.light-on .ambient { opacity: .6; }
+  #interiorSvg.light-on .cabin { fill: #151a2c; }
+
+  /* 后排加热标志 */
+  #interiorSvg .seat-badge { opacity: 0; transition: opacity .35s ease; color: #fbbf24; }
+  #interiorSvg.heat-on .seat-badge { opacity: 1; }
+  #interiorSvg.heat-1 .seat-badge { color: #fbbf24; }
+  #interiorSvg.heat-2 .seat-badge { color: #fb923c; }
+  #interiorSvg.heat-3 .seat-badge { color: #ef4444; }
+  #interiorSvg .badge-halo { fill: currentColor; opacity: .18; }
+  #interiorSvg .badge-bg { fill: #0b1220; stroke: currentColor; stroke-width: 2; }
+  #interiorSvg .badge-seat { fill: currentColor; }
+  #interiorSvg .badge-wave { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+  #interiorSvg.heat-on .badge-wave { animation: heatRise 1.5s ease-in-out infinite; }
+  #interiorSvg.heat-on .badge-wave.w2 { animation-delay: .35s; }
+  @keyframes heatRise { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+
+  #interiorSvg.heat-1 .bench-glow { opacity: .3; }
+  #interiorSvg.heat-2 .bench-glow { opacity: .55; }
+  #interiorSvg.heat-3 .bench-glow { opacity: .82; }
+
+  /* ---- 外观新增细节：天窗 / 后备箱 / 充电口 / 车门锁 ---- */
+  #exteriorSvg .sunroof,
+  #exteriorSvg .trunk-zone,
+  #exteriorSvg .charge-port {
+    fill: #161f33; stroke: #2b3a5c; stroke-width: 1.3; transition: all .3s ease;
+  }
+  #exteriorSvg .sunroof.open { fill: rgba(34, 211, 238, .38); stroke: #22d3ee; }
+  #exteriorSvg .sunroof.partial { fill: rgba(251, 191, 36, .34); stroke: #fbbf24; }
+  #exteriorSvg .trunk-zone.open {
+    fill: rgba(167, 139, 250, .4); stroke: #a78bfa;
+    filter: drop-shadow(0 0 6px rgba(167, 139, 250, .75));
+  }
+  #exteriorSvg .charge-port.open {
+    fill: rgba(52, 211, 153, .5); stroke: #34d399;
+    filter: drop-shadow(0 0 6px rgba(52, 211, 153, .85));
+  }
+  #exteriorSvg .lock-badge rect { fill: #10172a; stroke: #2b3a5c; stroke-width: 1.3; transition: all .3s ease; }
+  #exteriorSvg .lock-badge .lock-shackle {
+    fill: none; stroke: #2b3a5c; stroke-width: 1.7; stroke-linecap: round; transition: all .3s ease;
+  }
+  #exteriorSvg.unlocked .body { stroke: #fbbf24; }
+  #exteriorSvg.unlocked .lock-badge rect { stroke: #fbbf24; }
+  #exteriorSvg.unlocked .lock-badge .lock-shackle { stroke: #fbbf24; }
+
+  /* ---- 车内新增：空调屏显 / 出风气流 / 座椅通风 ---- */
+  #interiorSvg .screen-label {
+    fill: #46617f; font-size: 8.5px; font-weight: 700; letter-spacing: .1em; transition: fill .3s ease;
+  }
+  #interiorSvg .screen-temp {
+    fill: #33415c; font-size: 19px; font-weight: 800;
+    font-family: ui-monospace, Consolas, monospace; transition: fill .3s ease;
+  }
+  #interiorSvg.ac-on .screen-label { fill: #38bdf8; }
+  #interiorSvg.ac-on .screen-temp { fill: #67e8f9; }
+
+  #interiorSvg .airflow { opacity: 0; transition: opacity .4s ease; }
+  #interiorSvg .airflow path {
+    fill: none; stroke: #22d3ee; stroke-width: 2; stroke-linecap: round;
+    stroke-dasharray: 5 8; opacity: .6;
+  }
+  #interiorSvg.ac-on .airflow { opacity: 1; }
+  #interiorSvg.ac-on .airflow path { animation: airFlow 1.5s linear infinite; }
+  @keyframes airFlow { to { stroke-dashoffset: -26; } }
+
+  #interiorSvg .vent-badge { opacity: 0; transition: opacity .35s ease; color: #38bdf8; }
+  #interiorSvg.vent-on .vent-badge { opacity: 1; }
+  #interiorSvg.vent-1 .vent-badge { color: #7dd3fc; }
+  #interiorSvg.vent-2 .vent-badge { color: #38bdf8; }
+  #interiorSvg.vent-3 .vent-badge { color: #0ea5e9; }
+  #interiorSvg .vent-halo { fill: currentColor; opacity: .18; }
+  #interiorSvg .vent-bg { fill: #0b1220; stroke: currentColor; stroke-width: 2; }
+  #interiorSvg .vent-seat { fill: currentColor; }
+  #interiorSvg .vent-wave { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+  #interiorSvg.vent-on .vent-wave { animation: heatRise 1.4s ease-in-out infinite; }
+
+  /* ============ 控制抽屉 ============ */
+  .viz-action {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+    width: 100%; padding: 13px 16px; cursor: pointer; font-family: inherit; text-align: left;
+    border-radius: 13px; border: 1px solid rgba(56, 189, 248, .35);
+    background: linear-gradient(135deg, rgba(56, 189, 248, .16), rgba(99, 102, 241, .16));
+    color: var(--text); transition: all .18s ease;
+  }
+  .viz-action:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .viz-action .va-title { font-size: .9rem; font-weight: 700; display: flex; align-items: center; gap: 7px; }
+  .viz-action .va-sub { font-size: .67rem; color: var(--dim); font-weight: 500; }
+
+  .drawer {
+    position: fixed; top: 0; right: 0; bottom: 0; width: 340px; z-index: 90;
+    background: var(--panel); border-left: 1px solid var(--border);
+    box-shadow: -24px 0 60px rgba(0, 0, 0, .5);
+    transform: translateX(102%); transition: transform .3s cubic-bezier(.4, 0, .2, 1);
+    display: flex; flex-direction: column;
+  }
+  .drawer.open { transform: none; }
+  .drawer-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 15px 18px; border-bottom: 1px solid var(--border-soft);
+  }
+  .drawer-head .dt { font-size: .95rem; font-weight: 700; }
+  .drawer-head .ds { font-size: .67rem; color: var(--faint); margin-top: 2px; }
+  .drawer-body { flex: 1; overflow-y: auto; padding: 18px; }
+  .drawer-body::-webkit-scrollbar { width: 8px; }
+  .drawer-body::-webkit-scrollbar-thumb { background: #1e2942; border-radius: 99px; }
+  .drawer-body .ctrl-row { margin-bottom: 2px; }
+  .drawer-body .seg button { max-width: 62px; padding: 8px 0; font-size: .76rem; }
+  .drawer-body .win { padding: 11px 12px; font-size: .76rem; }
+  .drawer-body .ctrl-label { font-size: .8rem; }
+
+  /* 宽屏下为抽屉让出空间，避免遮挡对话区（车图与控件可同时看到） */
+  .app { transition: padding-right .3s cubic-bezier(.4, 0, .2, 1); }
+  @media (min-width: 1181px) {
+    .app.controls-open { padding-right: 340px; }
+  }
+
+  @media (max-width: 900px) {
+    .drawer { width: 86vw; }
+  }
+
+  /* ============ 主题：浅色 ============ */
+  html[data-theme="light"] {
+    --bg: #f4f6fb;
+    --panel: #ffffff;
+    --panel-2: #f7f9fd;
+    --border: #dbe2ee;
+    --border-soft: #e8edf6;
+    --text: #16203a;
+    --dim: #55617c;
+    --faint: #8b95ad;
+    --accent: #0f7bd4;
+    --accent-2: #0891b2;
+    --green: #059669;
+    --amber: #d97706;
+    --red: #dc2626;
+    --purple: #7c3aed;
+  }
+  html[data-theme="light"] body::before { opacity: .5; }
+
+  /* ============ 中栏 Tab ============ */
+  .viz-tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  .viz-tab {
+    flex: 1; padding: 8px 0; border-radius: 10px; cursor: pointer; font-family: inherit;
+    font-size: .8rem; font-weight: 600; border: 1px solid var(--border);
+    background: var(--panel); color: var(--dim); transition: all .18s ease;
+  }
+  .viz-tab:hover { color: var(--text); border-color: var(--accent); }
+  .viz-tab.active {
+    background: linear-gradient(135deg, var(--accent), #6366f1);
+    color: #04121c; border-color: transparent;
+  }
+  [hidden] { display: none !important; }
+
+  /* 车辆示意图卡片始终保持深色（仪表盘观感），不随主题变白 */
+  .viz-exterior, .viz-interior {
+    background: linear-gradient(180deg, #141c30, #101426);
+    border-color: #232c47;
+  }
+  .viz-exterior .label, .viz-interior .label { color: #8792a8; }
+  .viz-exterior .legend, .viz-interior .legend { color: #6b7390; }
+  .viz-exterior .viz-chip, .viz-interior .viz-chip {
+    color: #9aa7c0; border-color: #2b3a5c; background: #10172a;
+  }
+  .viz-exterior .viz-chip.on, .viz-interior .viz-chip.on {
+    color: #22d3ee; border-color: rgba(34, 211, 238, .45); background: rgba(34, 211, 238, .12);
+  }
+  .viz-exterior .viz-chip.warm, .viz-interior .viz-chip.warm {
+    color: #fbbf24; border-color: rgba(251, 191, 36, .45); background: rgba(251, 191, 36, .12);
+  }
+
+  /* ============ 地图 ============ */
+  .map-shell { position: relative; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); }
+  #map { width: 100%; height: 430px; background: #0d1524; position: relative; z-index: 0; }
+  .leaflet-container { background: #0d1524; font-family: inherit; }
+  .map-empty {
+    position: absolute; inset: 0; z-index: 500; display: grid; place-items: center;
+    color: #7c88a4; font-size: .8rem; text-align: center; padding: 24px; line-height: 1.7;
+    background: rgba(13, 21, 36, .82); pointer-events: none;
+  }
+  .map-empty b { color: #a9b6d0; }
+  .map-marker-pin {
+    width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 11px; font-weight: 800; color: #04121c; border: 2px solid #fff;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .45);
+  }
+  .map-marker-poi { background: linear-gradient(135deg, #34d399, #22d3ee); }
+  .map-marker-along { background: linear-gradient(135deg, #a78bfa, #6366f1); }
+  .map-marker-car { background: linear-gradient(135deg, #fbbf24, #f97316); }
+
+  /* ============ 抽屉里的滑块与数值 ============ */
+  input[type="range"] {
+    flex: 1; -webkit-appearance: none; appearance: none; height: 4px; border-radius: 99px;
+    background: var(--border); outline: none; cursor: pointer; margin: 0 8px;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 15px; height: 15px; border-radius: 50%;
+    background: var(--accent); cursor: pointer; border: 2px solid var(--panel);
+    box-shadow: 0 0 7px rgba(56, 189, 248, .65);
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 13px; height: 13px; border-radius: 50%; background: var(--accent);
+    cursor: pointer; border: 2px solid var(--panel);
+  }
+  .ctrl-value {
+    font-size: .76rem; font-weight: 700; color: var(--accent-2);
+    min-width: 48px; text-align: right; font-family: ui-monospace, Consolas, monospace;
+  }
+  .ctrl-group {
+    font-size: .68rem; font-weight: 700; letter-spacing: .06em; color: var(--faint);
+    text-transform: uppercase; margin: 4px 0 10px;
+  }
+
+  /* ============ 氛围灯色轮 ============ */
+  .hue-picker { display: flex; align-items: center; gap: 16px; margin: 10px 0 4px; }
+  .hue-wheel {
+    position: relative; width: 132px; height: 132px; flex-shrink: 0;
+    touch-action: none; cursor: crosshair;
+  }
+  .hue-ring {
+    position: absolute; inset: 0; border-radius: 50%;
+    background: conic-gradient(from 0deg,
+      #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000);
+    -webkit-mask: radial-gradient(circle at 50% 50%, transparent 45px, #000 46px);
+    mask: radial-gradient(circle at 50% 50%, transparent 45px, #000 46px);
+  }
+  .hue-knob {
+    position: absolute; left: 66px; top: 21px;
+    width: 18px; height: 18px; border-radius: 50%;
+    border: 3px solid #fff; box-shadow: 0 0 10px rgba(0, 0, 0, .85);
+    transform: translate(-50%, -50%); pointer-events: none;
+    background: #fcd34d;
+  }
+  .hue-info { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+  .hue-preview {
+    width: 46px; height: 46px; border-radius: 13px;
+    border: 2px solid var(--border); background: #fcd34d;
+    transition: background .15s ease, box-shadow .15s ease;
+  }
+  .hue-hex {
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: .76rem; font-weight: 700; color: var(--accent-2);
+  }
+  .hue-hint { font-size: .63rem; color: var(--faint); line-height: 1.4; }
+
+  /* ============ 主区：对话 ============ */
+  .main { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 14px 20px; border-bottom: 1px solid var(--border-soft);
+    background: rgba(8, 11, 20, .7); backdrop-filter: blur(12px);
+  }
+  .topbar .title { font-size: .95rem; font-weight: 700; }
+  .topbar .sub { font-size: .7rem; color: var(--faint); }
+  .badges { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .badge {
+    font-size: .68rem; font-weight: 700; padding: 4px 10px; border-radius: 99px;
+    border: 1px solid var(--border); color: var(--dim); background: var(--panel);
+    white-space: nowrap;
+  }
+  .badge.on { color: var(--green); border-color: rgba(52, 211, 153, .35); background: rgba(52, 211, 153, .08); }
+  .badge.off { color: var(--amber); border-color: rgba(251, 191, 36, .35); background: rgba(251, 191, 36, .08); }
+
+  .chat { flex: 1; overflow-y: auto; padding: 22px 20px 8px; display: flex; flex-direction: column; gap: 16px; }
+  .chat::-webkit-scrollbar, .sidebar::-webkit-scrollbar { width: 8px; }
+  .chat::-webkit-scrollbar-thumb, .sidebar::-webkit-scrollbar-thumb { background: #1e2942; border-radius: 99px; }
+
+  .msg { display: flex; gap: 11px; max-width: 780px; animation: pop .28s ease; }
+  @keyframes pop { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .msg .avatar {
+    flex-shrink: 0; width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
+    font-size: 15px; background: var(--panel-2); border: 1px solid var(--border);
+  }
+  .msg.user { align-self: flex-end; flex-direction: row-reverse; }
+  .msg.user .avatar { background: linear-gradient(135deg, var(--accent), #6366f1); border: none; color: #04121c; }
+  .bubble-wrap { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+  .bubble {
+    padding: 11px 15px; border-radius: 13px; font-size: .9rem; line-height: 1.65;
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .msg.assistant .bubble { background: var(--panel-2); border: 1px solid var(--border); border-top-left-radius: 4px; }
+  .msg.user .bubble { background: linear-gradient(135deg, rgba(56, 189, 248, .18), rgba(99, 102, 241, .18)); border: 1px solid rgba(56, 189, 248, .3); border-top-right-radius: 4px; }
+
+  .traces { display: flex; flex-direction: column; gap: 6px; }
+  .trace {
+    border: 1px dashed var(--border); border-radius: 9px; background: rgba(15, 21, 36, .6);
+    font-size: .74rem; overflow: hidden;
+  }
+  .trace-head {
+    display: flex; align-items: center; gap: 8px; padding: 6px 11px; cursor: pointer;
+    color: var(--dim); user-select: none;
+  }
+  .trace-head:hover { color: var(--text); }
+  .trace-head .tname {
+    font-family: ui-monospace, Consolas, monospace; color: var(--purple); font-weight: 600;
+  }
+  .trace-head .tsum { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .trace-head .chev { font-size: .6rem; color: var(--faint); }
+  .trace-body { display: none; padding: 0 11px 9px; }
+  .trace.open .trace-body { display: block; }
+  .trace-body pre {
+    background: #070b14; border: 1px solid var(--border-soft); border-radius: 7px;
+    padding: 9px; font-size: .7rem; overflow-x: auto; color: #9fb3d1;
+    font-family: ui-monospace, Consolas, monospace; line-height: 1.55;
+  }
+
+  .typing { display: flex; gap: 4px; padding: 4px 0; }
+  .typing span {
+    width: 7px; height: 7px; border-radius: 50%; background: var(--faint);
+    animation: bounce 1.2s infinite;
+  }
+  .typing span:nth-child(2) { animation-delay: .15s; }
+  .typing span:nth-child(3) { animation-delay: .3s; }
+  @keyframes bounce { 0%, 60%, 100% { transform: translateY(0); opacity: .4; } 30% { transform: translateY(-5px); opacity: 1; } }
+
+  .welcome { text-align: center; color: var(--faint); font-size: .84rem; padding: 30px 20px; }
+  .welcome .w-icon { font-size: 38px; margin-bottom: 12px; }
+  .welcome h2 { color: var(--text); font-size: 1.05rem; margin-bottom: 6px; font-weight: 700; }
+
+  .composer { padding: 12px 20px 18px; border-top: 1px solid var(--border-soft); background: rgba(8, 11, 20, .7); backdrop-filter: blur(12px); }
+  .chips-row { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 11px; }
+  .chips-row .chips { flex: 1; margin-bottom: 0; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 11px; }
+  .chip-shuffle {
+    flex-shrink: 0; width: 30px; height: 30px; border-radius: 50%;
+    border: 1px solid var(--border); background: var(--panel); color: var(--dim);
+    cursor: pointer; font-size: .82rem; display: grid; place-items: center;
+    transition: all .22s ease;
+  }
+  .chip-shuffle:hover { color: var(--accent); border-color: var(--accent); transform: rotate(180deg); }
+  .chip {
+    font-size: .75rem; padding: 6px 12px; border-radius: 99px; cursor: pointer;
+    border: 1px solid var(--border); background: var(--panel); color: var(--dim);
+    transition: all .16s ease; font-family: inherit; font-weight: 500;
+  }
+  .chip:hover { color: var(--accent); border-color: var(--accent); background: rgba(56, 189, 248, .08); }
+
+  .input-row { display: flex; gap: 10px; align-items: flex-end; }
+  .input-box {
+    flex: 1; display: flex; align-items: center; gap: 8px;
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 13px;
+    padding: 4px 6px 4px 14px; transition: border-color .18s ease;
+  }
+  .input-box:focus-within { border-color: var(--accent); }
+  textarea {
+    flex: 1; background: transparent; border: none; color: var(--text); resize: none;
+    font-family: inherit; font-size: .9rem; line-height: 1.5; max-height: 120px;
+    padding: 9px 0; outline: none;
+  }
+  textarea::placeholder { color: var(--faint); }
+  .icon-btn {
+    flex-shrink: 0; width: 38px; height: 38px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--panel); color: var(--dim); cursor: pointer; font-size: 1rem;
+    display: grid; place-items: center; transition: all .16s ease;
+  }
+  .icon-btn:hover:not(:disabled) { color: var(--text); border-color: var(--accent); }
+  .icon-btn:disabled { opacity: .35; cursor: not-allowed; }
+  .icon-btn.active { color: #04121c; background: var(--accent); border-color: var(--accent); }
+  .icon-btn.listening { color: #fff; background: var(--red); border-color: var(--red); animation: pulse 1.2s infinite; }
+  @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(248, 113, 113, .55); } 50% { box-shadow: 0 0 0 9px rgba(248, 113, 113, 0); } }
+  .send-btn {
+    flex-shrink: 0; height: 44px; padding: 0 20px; border-radius: 12px; border: none; cursor: pointer;
+    background: linear-gradient(135deg, var(--accent), #6366f1); color: #04121c;
+    font-weight: 700; font-size: .88rem; font-family: inherit; transition: all .18s ease;
+  }
+  .send-btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 8px 22px rgba(56, 189, 248, .3); }
+  .send-btn:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+
+  .toast {
+    position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%) translateY(80px);
+    background: var(--panel-2); border: 1px solid var(--border); color: var(--text);
+    padding: 10px 18px; border-radius: 10px; font-size: .82rem; z-index: 99;
+    transition: transform .3s ease; box-shadow: 0 12px 32px rgba(0, 0, 0, .5);
+  }
+  .toast.show { transform: translateX(-50%) translateY(0); }
+
+  @media (max-width: 1400px) {
+    .app { grid-template-columns: 272px 500px 1fr; }
+  }
+  @media (max-width: 1180px) {
+    body { overflow: auto; }
+    .app { grid-template-columns: 1fr 1fr; height: auto; min-height: 100vh; }
+    .sidebar { border-bottom: 1px solid var(--border-soft); }
+    .viz { border-right: none; border-bottom: 1px solid var(--border-soft); }
+    .main { grid-column: 1 / -1; height: auto; min-height: 72vh; }
+    .chat { min-height: 46vh; }
+  }
+  @media (max-width: 780px) {
+    .app { grid-template-columns: 1fr; }
+    .sidebar, .viz { border-right: none; border-bottom: 1px solid var(--border-soft); }
+    .main { grid-column: auto; }
+    .viz-row { flex-direction: column; }
+    .viz-exterior, .viz-interior { width: 100%; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ============ 侧边栏：车辆仪表盘 ============ -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="logo">🚗</div>
+      <div>
+        <h1>智能座舱助手</h1>
+        <p>Web 模拟版 · Car Assistant</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="label"><span>当前车辆</span></div>
+      <select id="vehicleSelect"></select>
+    </div>
+
+    <div class="card">
+      <div class="label">
+        <span>电池状态</span>
+        <button class="mini-btn" id="refreshBtn" title="刷新状态">刷新</button>
+      </div>
+      <div class="battery-row">
+        <span class="battery-value" id="batteryValue">--</span>
+        <span class="battery-unit">%</span>
+      </div>
+      <div class="battery-bar"><div class="battery-fill" id="batteryFill" style="width:0%"></div></div>
+      <div class="metric-grid">
+        <div class="metric">
+          <div class="m-label">剩余续航</div>
+          <div class="m-value" id="rangeValue">-- <small>km</small></div>
+        </div>
+        <div class="metric">
+          <div class="m-label">车辆编号</div>
+          <div class="m-value" id="vehicleIdValue" style="font-size:.8rem">--</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="label"><span>胎压监测</span><span class="legend">标准 2.3~2.6 bar</span></div>
+      <div class="tires">
+        <div class="tire" id="tireFl"><span class="t-pos">左前 FL</span><span class="t-val">--</span></div>
+        <div class="tire" id="tireFr"><span class="t-pos">右前 FR</span><span class="t-val">--</span></div>
+        <div class="tire" id="tireRl"><span class="t-pos">左后 RL</span><span class="t-val">--</span></div>
+        <div class="tire" id="tireRr"><span class="t-pos">右后 RR</span><span class="t-val">--</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="label"><span>当前位置</span></div>
+      <div class="coord" id="coordValue">经度 --, 纬度 --</div>
+      <div class="legend" style="margin-top:8px">上海市中心附近（模拟数据）</div>
+    </div>
+
+    <div class="card">
+      <div class="label"><span>演示工具</span></div>
+      <div class="row-between" style="margin-bottom:8px">
+        <span class="legend">电量 <b id="simBattery">--</b>%</span>
+      </div>
+      <div style="display:flex; gap:8px">
+        <button class="mini-btn" id="simDriveBtn" style="flex:1">🚙 行驶 15%</button>
+        <button class="mini-btn" id="simChargeBtn" style="flex:1">⚡ 充满</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ============ 中栏：车辆可视化 + 控制 ============ -->
+  <section class="viz">
+    <div class="viz-tabs">
+      <button class="viz-tab active" id="tabCar" data-panel="panelCar">🚗 车辆</button>
+      <button class="viz-tab" id="tabMap" data-panel="panelMap">🗺 地图</button>
+    </div>
+
+    <div class="viz-panel" id="panelCar">
+    <button class="viz-action" id="openControls" aria-controls="controlDrawer" aria-expanded="false">
+      <span class="va-title">🎛 车辆控制面板</span>
+      <span class="va-sub">点这里调整，左侧车图实时响应</span>
+    </button>
+
+    <div class="viz-row">
+
+    <!-- 外观俯视拆解图 -->
+    <div class="card viz-exterior">
+      <div class="label"><span>车辆外观 · 俯视拆解</span></div>
+      <svg id="exteriorSvg" class="car-svg hl-off" viewBox="0 0 200 400" role="img" aria-label="车辆外观俯视图">
+        <defs>
+          <linearGradient id="beamGrad" x1="0" y1="1" x2="0" y2="0">
+            <stop offset="0%" stop-color="#fde68a" stop-opacity="0.9" />
+            <stop offset="100%" stop-color="#fde68a" stop-opacity="0" />
+          </linearGradient>
+          <radialGradient id="cabinGrad">
+            <stop id="cabinGradStop1" offset="0%" stop-color="#fcd34d" stop-opacity="0.85" />
+            <stop id="cabinGradStop2" offset="100%" stop-color="#fcd34d" stop-opacity="0" />
+          </radialGradient>
+        </defs>
+
+        <!-- 大灯光束 -->
+        <polygon class="beam beam-near" points="56,86 84,86 66,20 26,20" />
+        <polygon class="beam beam-near" points="116,86 144,86 174,20 134,20" />
+        <polygon class="beam beam-far" points="56,86 84,86 46,0 6,0" />
+        <polygon class="beam beam-far" points="116,86 144,86 194,0 154,0" />
+
+        <!-- 车身 -->
+        <path class="body" d="M 78,80 L 122,80 Q 154,80 154,116 L 154,320 Q 154,372 116,372 L 84,372 Q 46,372 46,320 L 46,116 Q 46,80 78,80 Z" />
+
+        <!-- 大灯 -->
+        <rect class="lens" x="54" y="86" width="32" height="16" rx="7" />
+        <rect class="lens" x="114" y="86" width="32" height="16" rx="7" />
+
+        <!-- 前挡风 -->
+        <polygon class="glass" points="62,116 138,116 142,150 58,150" />
+
+        <!-- 车顶 -->
+        <rect class="roof" x="58" y="150" width="84" height="136" rx="10" />
+
+        <!-- 天窗 -->
+        <rect class="sunroof" id="sunroofZone" x="72" y="154" width="56" height="24" rx="7" />
+
+        <!-- 四个车窗 -->
+        <rect class="glass" id="win-fl" x="48" y="156" width="10" height="40" rx="3" />
+        <rect class="glass" id="win-fr" x="142" y="156" width="10" height="40" rx="3" />
+        <rect class="glass" id="win-rl" x="48" y="206" width="10" height="62" rx="3" />
+        <rect class="glass" id="win-rr" x="142" y="206" width="10" height="62" rx="3" />
+
+        <!-- 后排座椅加热区 -->
+        <rect class="seat-zone" x="66" y="214" width="68" height="54" rx="10" />
+
+        <!-- 后备箱 -->
+        <rect class="trunk-zone" id="trunkZone" x="64" y="318" width="72" height="24" rx="8" />
+
+        <!-- 充电口盖（左后翼子板） -->
+        <circle class="charge-port" id="chargePort" cx="54" cy="296" r="4.5" />
+
+        <!-- 内饰灯 -->
+        <circle class="cabin-glow" cx="100" cy="188" r="34" />
+        <circle class="cabin-light" cx="100" cy="188" r="6" />
+
+        <!-- 车门锁指示 -->
+        <g class="lock-badge" id="lockBadge" transform="translate(100, 203)">
+          <rect x="-9" y="-7" width="18" height="14" rx="4" />
+          <path class="lock-shackle" d="M -3,-7 L -3,-9.5 A 3,3 0 0 1 3,-9.5 L 3,-7" />
+        </g>
+
+        <!-- 后挡风 -->
+        <polygon class="glass" points="62,286 138,286 134,314 66,314" />
+
+        <!-- 尾灯 -->
+        <rect class="tail" x="54" y="348" width="34" height="14" rx="5" />
+        <rect class="tail" x="112" y="348" width="34" height="14" rx="5" />
+      </svg>
+      <div class="viz-status">
+        <span class="viz-chip" id="chipHeadlight">大灯 --</span>
+        <span class="viz-chip" id="chipWindows">车窗 --</span>
+        <span class="viz-chip" id="chipCabinLight">内饰灯 --</span>
+        <span class="viz-chip" id="chipSeat">后排加热 --</span>
+        <span class="viz-chip" id="chipBody">车身 --</span>
+      </div>
+    </div>
+
+    <!-- 车内视角 -->
+    <div class="card viz-interior">
+      <div class="label"><span>车内视角</span><span class="legend" id="seatHeatText">后排加热 · --</span></div>
+      <svg id="interiorSvg" class="car-svg" viewBox="0 0 400 340" role="img" aria-label="车内视角示意图">
+        <defs>
+          <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#0f2438" />
+            <stop offset="100%" stop-color="#16324a" />
+          </linearGradient>
+          <radialGradient id="ambientGrad" cx="50%" cy="58%">
+            <stop id="ambientGradStop1" offset="0%" stop-color="#fcd34d" stop-opacity="0.5" />
+            <stop id="ambientGradStop2" offset="100%" stop-color="#fcd34d" stop-opacity="0" />
+          </radialGradient>
+          <linearGradient id="benchGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#f97316" stop-opacity="0.9" />
+            <stop offset="100%" stop-color="#f97316" stop-opacity="0.12" />
+          </linearGradient>
+        </defs>
+
+        <!-- 座舱底色 -->
+        <rect class="cabin" x="0" y="0" width="400" height="340" />
+
+        <!-- 前挡风玻璃与远处路面 -->
+        <path class="windshield" d="M 58,10 L 342,10 L 356,54 L 44,54 Z" />
+        <line x1="46" y1="44" x2="354" y2="44" stroke="#1e3a5f" stroke-width="1.2" opacity=".7" />
+        <line class="pillar" x1="60" y1="12" x2="46" y2="52" />
+        <line class="pillar" x1="340" y1="12" x2="354" y2="52" />
+
+        <!-- 仪表台 -->
+        <path class="dash" d="M 44,54 L 356,54 L 366,112 L 34,112 Z" />
+        <rect class="cluster" x="104" y="62" width="58" height="30" rx="7" />
+        <rect class="screen" x="176" y="60" width="76" height="40" rx="8" />
+        <rect class="screen-inner" x="182" y="66" width="64" height="28" rx="5" />
+        <text class="screen-label" id="screenMode" x="214" y="76" text-anchor="middle">AC OFF</text>
+        <text class="screen-temp" id="screenTemp" x="214" y="91" text-anchor="middle">--</text>
+        <rect class="vent" x="158" y="66" width="12" height="20" rx="3" />
+        <rect class="vent" x="258" y="66" width="12" height="20" rx="3" />
+
+        <!-- 出风口气流（空调开启时显示） -->
+        <g class="airflow" id="airflow">
+          <path d="M 164,92 L 164,150" />
+          <path d="M 264,92 L 264,150" />
+          <path d="M 148,94 Q 128,132 118,172" />
+          <path d="M 280,94 Q 300,132 310,172" />
+        </g>
+
+        <!-- 方向盘：纯几何造型，中心不设任何品牌标识 -->
+        <circle class="wheel-ring" cx="110" cy="118" r="42" />
+        <line class="wheel-spoke" x1="68" y1="118" x2="100" y2="118" />
+        <line class="wheel-spoke" x1="120" y1="118" x2="152" y2="118" />
+        <line class="wheel-spoke" x1="110" y1="128" x2="110" y2="158" />
+        <circle class="wheel-hub" cx="110" cy="118" r="10" />
+
+        <!-- 前排座椅 -->
+        <rect class="headrest" x="117" y="164" width="40" height="32" rx="12" />
+        <rect class="seat-back" x="96" y="192" width="82" height="76" rx="16" />
+        <rect class="headrest" x="243" y="164" width="40" height="32" rx="12" />
+        <rect class="seat-back" x="222" y="192" width="82" height="76" rx="16" />
+
+        <!-- 内饰灯氛围光 -->
+        <ellipse class="ambient" cx="200" cy="200" rx="200" ry="140" />
+
+        <!-- 后排座椅（前景） -->
+        <path class="bench" d="M 26,340 L 26,296 Q 26,272 52,272 L 348,272 Q 374,272 374,296 L 374,340 Z" />
+        <path class="bench-glow" d="M 26,340 L 26,296 Q 26,272 52,272 L 348,272 Q 374,272 374,296 L 374,340 Z" />
+        <line class="bench-split" x1="200" y1="272" x2="200" y2="340" />
+
+        <!-- 后排加热标志（浮在后排座椅上方） -->
+        <g class="seat-badge">
+          <circle class="badge-halo" cx="200" cy="246" r="30" />
+          <rect class="badge-bg" x="180" y="226" width="40" height="40" rx="12" />
+          <path class="badge-wave" d="M 186,241 q 4,-5 8,0 q 4,5 8,0" />
+          <path class="badge-wave w2" d="M 186,233 q 4,-5 8,0 q 4,5 8,0" />
+          <path class="badge-seat" d="M 191,260 L 191,248 Q 191,245 194,245 L 206,245 Q 209,245 209,248 L 209,260 Z" />
+        </g>
+
+        <!-- 前排座椅通风标志（浮在驾驶座上方） -->
+        <g class="vent-badge">
+          <circle class="vent-halo" cx="137" cy="230" r="26" />
+          <rect class="vent-bg" x="119" y="212" width="36" height="36" rx="11" />
+          <path class="vent-wave" d="M 126,236 q 4,-5 8,0 q 4,5 8,0" />
+          <path class="vent-seat" d="M 131,250 L 131,240 Q 131,237 134,237 L 140,237 Q 143,237 143,240 L 143,250 Z" />
+        </g>
+      </svg>
+      <div class="viz-status">
+        <span class="viz-chip" id="chipSeatHeat">后排加热 --</span>
+        <span class="viz-chip" id="chipClimate">空调 --</span>
+        <span class="viz-chip" id="chipVent">座椅通风 --</span>
+        <span class="viz-chip" id="chipCabinLight2">内饰灯 --</span>
+      </div>
+    </div>
+    </div>
+    </div>
+
+    <!-- 地图面板 -->
+    <div class="viz-panel" id="panelMap" hidden>
+      <div class="card">
+        <div class="label"><span>地图</span><span class="legend" id="mapHint">暂无数据</span></div>
+        <div class="map-shell">
+          <div id="map"></div>
+          <div class="map-empty" id="mapEmpty">
+            还没有路线或搜索结果<br />
+            <b>试试问：导航去杭州西湖 &nbsp;/&nbsp; 最近的充电桩 &nbsp;/&nbsp; 找沿途酒店</b>
+          </div>
+        </div>
+        <div class="viz-status">
+          <span class="viz-chip" id="chipMapRoute">路线 --</span>
+          <span class="viz-chip" id="chipMapPoi">地点 --</span>
+        </div>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- ============ 主区：对话 ============ -->
+  <main class="main">
+    <div class="topbar">
+      <div>
+        <div class="title">语音对话</div>
+        <div class="sub" id="sessionLabel">会话：default</div>
+      </div>
+      <div class="badges">
+        <span class="badge" id="engineBadge">引擎：检测中…</span>
+        <span class="badge" id="mapBadge">地图：检测中…</span>
+        <button class="mini-btn" id="ttsBtn" title="让助手朗读回复">🔈 朗读：关</button>
+        <button class="mini-btn" id="themeBtn" title="切换深色 / 浅色主题">🌙 深色</button>
+        <button class="mini-btn" id="clearBtn" title="清空当前会话">清空</button>
+      </div>
+    </div>
+
+    <div class="chat" id="chat">
+      <div class="welcome">
+        <div class="w-icon">🚘</div>
+        <h2>你好，我是座舱助手「小深」</h2>
+        <p>可以问我电量续航、找附近的充电桩，或者让我规划导航路线。<br />点击下方 🎤 可以直接说话。</p>
+      </div>
+    </div>
+
+    <div class="composer">
+      <div class="chips-row">
+        <div class="chips" id="chips"></div>
+        <button class="chip-shuffle" id="chipShuffle" title="换一批快捷指令">🔄</button>
+      </div>
+      <div class="input-row">
+        <div class="input-box">
+          <textarea id="input" rows="1" placeholder="说点什么…例如：我的车还有多少电？"></textarea>
+          <button class="icon-btn" id="voiceBtn" title="语音输入（Web Speech API）">🎤</button>
+        </div>
+        <button class="send-btn" id="sendBtn">发送</button>
+      </div>
+    </div>
+  </main>
+</div>
+
+  <!-- ============ 车辆控制抽屉 ============ -->
+  <aside class="drawer" id="controlDrawer" aria-hidden="true" aria-label="车辆控制面板">
+    <div class="drawer-head">
+      <div>
+        <div class="dt">车辆控制</div>
+        <div class="ds">调整后左侧车图实时响应</div>
+      </div>
+      <div style="display:flex; gap:6px; align-items:center">
+        <button class="mini-btn" id="refreshControlsBtn" title="刷新控制状态">刷新</button>
+        <button class="icon-btn" id="drawerClose" title="关闭" aria-label="关闭">✕</button>
+      </div>
+    </div>
+
+    <div class="drawer-body">
+      <div class="ctrl-row">
+        <span class="ctrl-label">后排加热</span>
+        <div class="seg" id="seatSeg">
+          <button data-level="0">0</button>
+          <button data-level="1">1</button>
+          <button data-level="2">2</button>
+          <button data-level="3">3</button>
+        </div>
+      </div>
+
+      <div class="ctrl-divider"></div>
+
+      <div class="ctrl-row"><span class="ctrl-label">车窗</span></div>
+      <div class="windows">
+        <button class="win" data-position="fl"><span>左前</span><small>--</small></button>
+        <button class="win" data-position="fr"><span>右前</span><small>--</small></button>
+        <button class="win" data-position="rl"><span>左后</span><small>--</small></button>
+        <button class="win" data-position="rr"><span>右后</span><small>--</small></button>
+      </div>
+
+      <div class="ctrl-divider"></div>
+
+      <div class="ctrl-row">
+        <span class="ctrl-label">大灯</span>
+        <div class="seg" id="headlightSeg">
+          <button data-value="off">关</button>
+          <button data-value="low">近光</button>
+          <button data-value="high">远光</button>
+          <button data-value="auto">自动</button>
+        </div>
+      </div>
+
+      <div class="ctrl-divider"></div>
+
+      <div class="ctrl-row">
+        <span class="ctrl-label">内饰灯</span>
+        <div class="seg" id="interiorSeg">
+          <button data-value="on">开</button>
+          <button data-value="off">关</button>
+        </div>
+      </div>
+
+      <div class="hue-picker">
+        <div class="hue-wheel" id="hueWheel" role="slider" aria-label="氛围灯颜色"
+             aria-valuemin="0" aria-valuemax="360" aria-valuenow="45" tabindex="0">
+          <div class="hue-ring"></div>
+          <div class="hue-knob" id="hueKnob"></div>
+        </div>
+        <div class="hue-info">
+          <div class="hue-preview" id="huePreview"></div>
+          <div class="hue-hex" id="hueHex">#fcd34d</div>
+          <div class="hue-hint">拖动圆点取色<br />松手即生效</div>
+        </div>
+      </div>
+
+      <div class="ctrl-divider"></div>
+      <div class="ctrl-group">空调系统</div>
+
+      <div class="ctrl-row">
+        <span class="ctrl-label">空调</span>
+        <div class="seg" id="acPowerSeg">
+          <button data-value="on">开</button>
+          <button data-value="off">关</button>
+        </div>
+      </div>
+      <div class="ctrl-row" style="margin-top:11px">
+        <span class="ctrl-label">温度</span>
+        <input type="range" id="acTemp" min="16" max="30" step="0.5" value="24" />
+        <span class="ctrl-value" id="acTempValue">24℃</span>
+      </div>
+      <div class="ctrl-row" style="margin-top:11px">
+        <span class="ctrl-label">风量</span>
+        <input type="range" id="acFan" min="0" max="7" step="1" value="3" />
+        <span class="ctrl-value" id="acFanValue">3 档</span>
+      </div>
+      <div class="ctrl-row" style="margin-top:12px">
+        <span class="ctrl-label">模式</span>
+        <div class="seg" id="acModeSeg">
+          <button data-value="auto">自动</button>
+          <button data-value="cool">制冷</button>
+          <button data-value="heat">制热</button>
+          <button data-value="fan">送风</button>
+        </div>
+      </div>
+      <div class="ctrl-row" style="margin-top:12px">
+        <span class="ctrl-label">循环</span>
+        <div class="seg" id="circulationSeg">
+          <button data-value="inner">内循环</button>
+          <button data-value="outer">外循环</button>
+        </div>
+      </div>
+      <div class="ctrl-row" style="margin-top:12px">
+        <span class="ctrl-label">座椅通风</span>
+        <div class="seg" id="ventSeg">
+          <button data-level="0">0</button>
+          <button data-level="1">1</button>
+          <button data-level="2">2</button>
+          <button data-level="3">3</button>
+        </div>
+      </div>
+
+      <div class="ctrl-divider"></div>
+      <div class="ctrl-group">车身</div>
+
+      <div class="ctrl-row">
+        <span class="ctrl-label">车门锁</span>
+        <div class="seg" id="lockSeg">
+          <button data-value="locked">上锁</button>
+          <button data-value="unlocked">解锁</button>
+        </div>
+      </div>
+      <div class="ctrl-row" style="margin-top:12px">
+        <span class="ctrl-label">后备箱</span>
+        <div class="seg" id="trunkSeg">
+          <button data-value="open">开</button>
+          <button data-value="closed">关</button>
+        </div>
+      </div>
+      <div class="ctrl-row" style="margin-top:12px">
+        <span class="ctrl-label">充电口</span>
+        <div class="seg" id="chargeSeg">
+          <button data-value="open">开</button>
+          <button data-value="closed">关</button>
+        </div>
+      </div>
+      <div class="ctrl-row" style="margin-top:12px">
+        <span class="ctrl-label">天窗</span>
+        <div class="seg" id="sunroofSeg">
+          <button data-value="open">开</button>
+          <button data-value="partial">半开</button>
+          <button data-value="closed">关</button>
+        </div>
+      </div>
+
+      <div class="ctrl-divider"></div>
+
+      <div class="legend">
+        全部为模拟数据，不对应真实硬件。<br />
+        也可以直接在对话框里说「空调调到24度」「打开后备箱」「找沿途酒店」，
+        车图与地图会同样响应。
+      </div>
+    </div>
+  </aside>
+
+<div class="toast" id="toast"></div>
+
+<script src="vendor/leaflet/dist/leaflet.js"></script>
+
+<script>
+/* ==========================================================================
+   离线演示模式
+   --------------------------------------------------------------------------
+   面试官直接双击本文件即可体验，不需要 Python、不需要后端、不需要 API Key。
+   原理：劫持 window.fetch，用内置数据模拟后端接口。
+   限制：地图瓦片需要联网，离线时地图 Tab 为空白。
+   ========================================================================== */
+(function () {
+  'use strict';
+  window.__OFFLINE_DEMO__ = true;
+
+  var SEED = {"list":[{"vehicle_id":"CAR001","battery_percent":70,"range_km":287,"location":{"lat":31.2304,"lng":121.4737}},{"vehicle_id":"CAR002","battery_percent":42,"range_km":168,"location":{"lat":31.238,"lng":121.4805}},{"vehicle_id":"CAR003","battery_percent":91,"range_km":372,"location":{"lat":31.2245,"lng":121.469}}],"status":{"CAR001":{"vehicle_id":"CAR001","battery_percent":70,"range_km":287,"location":{"lat":31.2304,"lng":121.4737},"tire_pressure":{"fl":2.4,"fr":2.4,"rl":2.5,"rr":2.5},"updated_at":"2026-09-28T00:40:46.865748"},"CAR002":{"vehicle_id":"CAR002","battery_percent":42,"range_km":168,"location":{"lat":31.238,"lng":121.4805},"tire_pressure":{"fl":2.2,"fr":2.3,"rl":2.4,"rr":2.4},"updated_at":"2026-09-27T07:24:29.256426"},"CAR003":{"vehicle_id":"CAR003","battery_percent":91,"range_km":372,"location":{"lat":31.2245,"lng":121.469},"tire_pressure":{"fl":2.5,"fr":2.5,"rl":2.5,"rr":2.5},"updated_at":"2026-09-27T07:24:29.256426"}},"controls":{"CAR001":{"vehicle_id":"CAR001","seat_heating_rear":2,"windows":{"fl":"partial","fr":"closed","rl":"closed","rr":"closed"},"headlight":"low","interior_light":"on","interior_light_color":"#3b82f6","climate":{"power":"on","temperature":24,"fan_level":4,"mode":"cool","seat_ventilation":1,"circulation":"inner"},"body":{"door_lock":"locked","trunk":"closed","charge_port":"closed","sunroof":"partial"},"updated_at":"2026-12-11T11:44:00.130716"},"CAR002":{"vehicle_id":"CAR002","seat_heating_rear":0,"windows":{"fl":"closed","fr":"closed","rl":"closed","rr":"closed"},"headlight":"auto","interior_light":"off","interior_light_color":"#fcd34d","climate":{"power":"off","temperature":24,"fan_level":3,"mode":"auto","seat_ventilation":0,"circulation":"outer"},"body":{"door_lock":"locked","trunk":"closed","charge_port":"closed","sunroof":"closed"},"updated_at":"2026-09-27T07:27:29.273481"},"CAR003":{"vehicle_id":"CAR003","seat_heating_rear":0,"windows":{"fl":"closed","fr":"closed","rl":"closed","rr":"closed"},"headlight":"auto","interior_light":"off","interior_light_color":"#fcd34d","climate":{"power":"off","temperature":24,"fan_level":3,"mode":"auto","seat_ventilation":0,"circulation":"outer"},"body":{"door_lock":"locked","trunk":"closed","charge_port":"closed","sunroof":"closed"},"updated_at":"2026-09-27T07:27:29.273481"}}};
+
+  var vehicles = SEED.list;
+  var status = SEED.status;
+  var controls = SEED.controls;
+  var history = {};
+
+  function ok(data) {
+    return Promise.resolve({
+      ok: true, status: 200, statusText: 'OK',
+      json: function () { return Promise.resolve(data); }
+    });
+  }
+  function qs(p, name) {
+    var m = new RegExp('[?&]' + name + '=([^&#]*)').exec(p);
+    return m ? decodeURIComponent(m[1]) : null;
+  }
+  function vidOf(p, opts) {
+    var v = qs(p, 'vehicle_id');
+    if (v) return v;
+    if (opts && opts.body) {
+      try { var b = JSON.parse(opts.body); if (b.vehicle_id) return b.vehicle_id; } catch (e) {}
+    }
+    return 'CAR001';
+  }
+
+  /* ---------------- 控制应用 ---------------- */
+  var NAMES = {
+    headlight: '大灯', interior_light: '内饰灯', interior_light_color: '氛围灯',
+    seat_heating_rear: '后排加热', ac_power: '空调', ac_temperature: '空调温度',
+    ac_fan_level: '空调风量', ac_mode: '空调模式', seat_ventilation: '座椅通风',
+    air_circulation: '内外循环', door_lock: '车门锁', trunk: '后备箱',
+    charge_port: '充电口盖', sunroof: '天窗'
+  };
+
+  function applyControl(vid, item, value) {
+    var c = controls[vid];
+    if (!c) return '车辆不存在';
+    var msg = '';
+
+    if (/^window_(fl|fr|rl|rr)$/.test(item)) {
+      var pos = item.split('_')[1];
+      if (!c.windows) c.windows = {};
+      c.windows[pos] = value;
+      var label = { fl: '左前', fr: '右前', rl: '左后', rr: '右后' }[pos];
+      msg = label + '车窗已' + (value === 'closed' ? '关闭' : (value === 'partial' ? '半开' : '打开'));
+      return msg;
+    }
+    if (item === 'headlight') {
+      c.headlight = value;
+      return '大灯已切换到' + ({ off: '关闭', low: '近光', high: '远光', auto: '自动' }[value] || value);
+    }
+    if (item === 'interior_light') {
+      c.interior_light = value;
+      return '内饰灯已' + (value === 'on' ? '打开' : '关闭');
+    }
+    if (item === 'interior_light_color') {
+      c.interior_light_color = value;
+      c.interior_light = 'on';
+      return '氛围灯颜色已设为 ' + value;
+    }
+    if (item === 'seat_heating_rear') {
+      c.seat_heating_rear = Number(value);
+      return value > 0 ? '后排加热已调到 ' + value + ' 档' : '后排加热已关闭';
+    }
+    if (item === 'ac_power') {
+      if (!c.climate) c.climate = {};
+      c.climate.power = value;
+      return '空调已' + (value === 'on' ? '打开' : '关闭');
+    }
+    if (item === 'ac_temperature') {
+      if (!c.climate) c.climate = {};
+      c.climate.temperature = Number(value);
+      c.climate.power = 'on';
+      return '空调已调到 ' + value + ' 度';
+    }
+    if (item === 'ac_fan_level') {
+      if (!c.climate) c.climate = {};
+      c.climate.fan_level = Number(value);
+      return '空调风量已调到 ' + value + ' 档';
+    }
+    if (item === 'ac_mode') {
+      if (!c.climate) c.climate = {};
+      c.climate.mode = value;
+      return '空调模式已设为' + ({ auto: '自动', cool: '制冷', heat: '制热', fan: '送风' }[value] || value);
+    }
+    if (item === 'seat_ventilation') {
+      if (!c.climate) c.climate = {};
+      c.climate.seat_ventilation = Number(value);
+      return Number(value) > 0 ? '前排座椅通风已打开，' + value + ' 档' : '座椅通风已关闭';
+    }
+    if (item === 'air_circulation') {
+      if (!c.climate) c.climate = {};
+      c.climate.circulation = value;
+      return '已切换为' + (value === 'inner' ? '内' : '外') + '循环';
+    }
+    if (item === 'door_lock') {
+      if (!c.body) c.body = {};
+      c.body.door_lock = value;
+      return '车门已' + (value === 'locked' ? '上锁' : '解锁');
+    }
+    if (item === 'trunk') {
+      if (!c.body) c.body = {};
+      c.body.trunk = value;
+      return '后备箱已' + (value === 'open' ? '打开' : '关闭');
+    }
+    if (item === 'charge_port') {
+      if (!c.body) c.body = {};
+      c.body.charge_port = value;
+      return '充电口盖已' + (value === 'open' ? '打开' : '关闭');
+    }
+    if (item === 'sunroof') {
+      if (!c.body) c.body = {};
+      c.body.sunroof = value;
+      return '天窗已' + ({ open: '打开', closed: '关闭', partial: '半开' }[value] || value);
+    }
+    return '已设置 ' + (NAMES[item] || item);
+  }
+
+  /* ---------------- 规则引擎 ---------------- */
+  function chat(text, vid) {
+    var t = String(text || '');
+    var s = status[vid] || status.CAR001;
+    var c = controls[vid] || controls.CAR001;
+    var trace = [];
+    var reply = '';
+
+    /* 状态查询 */
+    if (/多少电|电量|续航|能跑多远|还能跑|胎压|轮胎|车况|状态/.test(t)) {
+      var tp = s.tire_pressure || {};
+      var pressures = Object.keys(tp).map(function (k) { return k + ' ' + tp[k]; }).join('、');
+      reply = '您的车当前电量为 ' + s.battery_percent + '%，剩余续航约 ' + s.range_km +
+        ' 公里。' + (pressures ? '胎压：' + pressures + ' bar，都在正常范围内。' : '');
+      trace.push({ tool: 'get_vehicle_status', arguments: {}, result: s });
+      return { reply: reply, trace: trace };
+    }
+
+    /* 导航 */
+    var nav = /(?:导航|去|到)([^，。？?]{2,20})/.exec(t);
+    if (nav) {
+      var dest = nav[1].replace(/^一下/, '').trim();
+      var km = 8 + Math.round(Math.random() * 40);
+      reply = '导航已规划：去' + dest + '，全程约 ' + km + ' 公里，预计 ' +
+        Math.round(km / 35 * 60) + ' 分钟。（离线演示模式，路线为模拟数据）';
+      trace.push({
+        tool: 'plan_route', arguments: { destination: dest },
+        result: { ok: true, destination: dest, distance_km: km, duration_min: Math.round(km / 35 * 60) }
+      });
+      return { reply: reply, trace: trace };
+    }
+
+    /* 附近搜索 */
+    if (/附近|周围|最近的|找个/.test(t)) {
+      var kw = (/充电桩|充电站/.test(t)) ? '充电桩' : (/咖啡/.test(t) ? '咖啡店' : (/商场/.test(t) ? '商场' : (/停车/.test(t) ? '停车场' : '地点')));
+      var pois = [
+        { name: '示例' + kw + '（离线模拟）', address: '上海市黄浦区演示路 ' + (100 + Math.floor(Math.random() * 800)) + ' 号', distance_text: (Math.round(Math.random() * 900) + 100) + ' 米' },
+        { name: '第二家' + kw + '（离线模拟）', address: '上海市静安区示例街 ' + (10 + Math.floor(Math.random() * 90)) + ' 号', distance_text: (1 + Math.round(Math.random() * 30) / 10).toFixed(1) + ' 公里' }
+      ];
+      reply = '离你最近的' + kw + '是 ' + pois[0].name + '，在 ' + pois[0].address + '，约 ' + pois[0].distance_text + '。（离线演示模式，POI 为模拟数据）';
+      trace.push({ tool: 'search_poi', arguments: { keyword: kw }, result: { ok: true, keyword: kw, pois: pois } });
+      return { reply: reply, trace: trace };
+    }
+
+    /* 车辆控制 */
+    var acted = false;
+    var applied = [];
+    function doCtl(item, value) {
+      var msg = applyControl(vid, item, value);
+      applied.push(msg);
+      trace.push({ tool: 'set_' + (item.indexOf('window') === 0 ? 'window' : item), arguments: { item: item, value: value }, result: { ok: true, message: msg } });
+      acted = true;
+    }
+
+    if (/氛围灯|内饰灯/.test(t)) {
+      var colorMap = { 蓝: '#3b82f6', 紫: '#a78bfa', 红: '#f87171', 绿: '#34d399', 粉: '#f472b6', 青: '#22d3ee', 暖: '#fcd34d', 冰: '#7dd3fc' };
+      var hit = Object.keys(colorMap).filter(function (k) { return t.indexOf(k) >= 0; })[0];
+      if (/关/.test(t)) doCtl('interior_light', 'off');
+      else if (hit) doCtl('interior_light_color', colorMap[hit]);
+      else doCtl('interior_light', 'on');
+    } else if (/大灯|远光|近光/.test(t)) {
+      var lv = /远光/.test(t) ? 'high' : (/近光/.test(t) ? 'low' : (/关/.test(t) ? 'off' : 'auto'));
+      doCtl('headlight', lv);
+    } else if (/车窗/.test(t)) {
+      var pos = /左前/.test(t) ? 'fl' : /右前/.test(t) ? 'fr' : /左后/.test(t) ? 'rl' : /右后/.test(t) ? 'rr' : 'all';
+      var st = /关/.test(t) ? 'closed' : 'open';
+      if (pos === 'all') { ['fl', 'fr', 'rl', 'rr'].forEach(function (p) { doCtl('window_' + p, st); }); }
+      else doCtl('window_' + pos, st);
+    } else if (/加热/.test(t)) {
+      var m = /([0-3])\s*档/.exec(t);
+      doCtl('seat_heating_rear', /关/.test(t) ? 0 : (m ? Number(m[1]) : 2));
+    } else if (/通风/.test(t)) {
+      doCtl('seat_ventilation', /关/.test(t) ? 0 : 2);
+    } else if (/循环/.test(t)) {
+      doCtl('air_circulation', /内/.test(t) ? 'inner' : 'outer');
+    } else if (/空调|制冷|制热|度/.test(t)) {
+      var tm = /(1[6-9]|2[0-9]|30)\s*度/.exec(t);
+      if (/关/.test(t)) doCtl('ac_power', 'off');
+      else if (tm) doCtl('ac_temperature', Number(tm[1]));
+      else doCtl('ac_power', 'on');
+    } else if (/后备箱/.test(t)) {
+      doCtl('trunk', /关/.test(t) ? 'closed' : 'open');
+    } else if (/天窗/.test(t)) {
+      doCtl('sunroof', /关/.test(t) ? 'closed' : 'open');
+    } else if (/充电口/.test(t)) {
+      doCtl('charge_port', /关/.test(t) ? 'closed' : 'open');
+    } else if (/锁/.test(t)) {
+      doCtl('door_lock', /解锁|打开/.test(t) ? 'unlocked' : 'locked');
+    }
+
+    if (acted) {
+      return { reply: applied.join('；') + '。', trace: trace };
+    }
+
+    /* 兜底 */
+    return {
+      reply: '（离线演示模式）我可以帮你查电量/续航/胎压、控制大灯/车窗/座椅加热/空调/氛围灯，' +
+        '也可以"导航去虹桥火车站"或问"附近的充电桩"。注意：离线版不调用大模型，只做关键词匹配。',
+      trace: []
+    };
+  }
+
+  /* ---------------- 路由 ---------------- */
+  function handle(p, opts) {
+    var method = ((opts && opts.method) || 'GET').toUpperCase();
+
+    if (p.indexOf('/health') === 0) {
+      return ok({ status: 'ok', llm: 'demo', map: 'demo' });
+    }
+    if (p.indexOf('/vehicle/list') === 0) {
+      return ok(vehicles);
+    }
+    if (p.indexOf('/vehicle/status') === 0) {
+      var v = vidOf(p, opts);
+      var st = status[v] || status.CAR001;
+      // 按当前电量同步续航
+      st.range_km = Math.round(st.battery_percent / 100 * 410);
+      return ok(st);
+    }
+    if (p.indexOf('/vehicle/simulate') === 0) {
+      var b = {}; try { b = JSON.parse(opts.body || '{}'); } catch (e) {}
+      var vid = b.vehicle_id || 'CAR001';
+      var s2 = status[vid] || status.CAR001;
+      if (b.action === 'drive') s2.battery_percent = Math.max(5, s2.battery_percent - Number(b.amount || 15));
+      else if (b.action === 'full') s2.battery_percent = 100;
+      s2.range_km = Math.round(s2.battery_percent / 100 * 410);
+      return ok({ ok: true, vehicle_id: vid, battery_percent: s2.battery_percent, range_km: s2.range_km });
+    }
+    if (p.indexOf('/vehicle/controls') === 0) {
+      var vid2 = vidOf(p, opts);
+      if (method === 'POST') {
+        var body = {}; try { body = JSON.parse(opts.body || '{}'); } catch (e) {}
+        var msg = applyControl(body.vehicle_id || vid2, body.item, body.value);
+        return ok({ ok: true, message: msg, controls: controls[body.vehicle_id || vid2] });
+      }
+      return ok(controls[vid2] || controls.CAR001);
+    }
+    if (p.indexOf('/chat/history') === 0) {
+      return ok({ ok: true });
+    }
+    if (p.indexOf('/chat') === 0) {
+      var bd = {}; try { bd = JSON.parse(opts.body || '{}'); } catch (e) {}
+      var r = chat(bd.message, bd.vehicle_id || 'CAR001');
+      return ok({ reply: r.reply, session_id: bd.session_id || 'demo', engine: 'offline-demo', trace: r.trace });
+    }
+    return Promise.resolve({
+      ok: false, status: 404, statusText: 'Not Found',
+      json: function () { return Promise.resolve({ detail: 'offline demo: ' + p }); }
+    });
+  }
+
+  /* ---------------- 劫持 fetch ---------------- */
+  var realFetch = window.fetch ? window.fetch.bind(window) : null;
+  window.fetch = function (url, opts) {
+    var u = String(url);
+    if (/^https?:\/\//i.test(u)) {
+      // 外部请求（如地图瓦片）交回真实 fetch
+      return realFetch ? realFetch(url, opts) : Promise.reject(new Error('offline'));
+    }
+    var m = /^[a-z]+:\/\/[^\/]+(\/.*)$/i.exec(u);
+    var p = m ? m[1] : u;
+    if (p.charAt(0) !== '/') p = '/' + p;
+    return handle(p, opts);
+  };
+
+  // 页面顶部加一条提示
+  document.addEventListener('DOMContentLoaded', function () {
+    var bar = document.createElement('div');
+    bar.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:9999;' +
+      'background:#1e3a5f;color:#9ecbff;font-size:12px;text-align:center;padding:5px;' +
+      'border-top:1px solid #2d5a8c;font-family:system-ui,sans-serif;';
+    bar.textContent = '离线演示模式 · 无需后端，双击即可体验 · 数据为模拟，对话用关键词匹配（不调用大模型）';
+    document.body.appendChild(bar);
+  });
+})();
+</script>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------------- 会话状态 ----------------
+  var SESSION_ID = "sess-" + Math.random().toString(36).slice(2, 10);
+  var currentVehicleId = null;
+  var sending = false;
+  var ttsEnabled = false;
+
+  // 快捷指令池：按能力分类。每次从**不同分类**里各抽一条，
+  // 这样刷出来的一组会覆盖多种能力，而不是清一色控制指令。
+  var CHIP_POOL = {
+    "状态": [
+      "我的车还有多少电？",
+      "胎压正常吗？",
+      "还能跑多远？",
+      "现在车辆都有什么状态？"
+    ],
+    "附近": [
+      "最近的充电桩",
+      "附近有什么商场",
+      "找个停车场",
+      "附近有咖啡店吗",
+      "最近的加油站在哪"
+    ],
+    "路线": [
+      "导航去上海虹桥火车站",
+      "导航去杭州西湖",
+      "去北京天安门要多久"
+    ],
+    "沿途": [
+      "找沿途酒店",
+      "去苏州的路上有充电站吗",
+      "沿途有服务区吗"
+    ],
+    "控制": [
+      "打开后排加热到2档",
+      "把左前车窗打开",
+      "大灯调到远光",
+      "关闭所有车窗",
+      "打开后备箱",
+      "车门解锁",
+      "天窗打开"
+    ],
+    "空调": [
+      "空调调到24度",
+      "打开座椅通风",
+      "切换内循环",
+      "空调制冷"
+    ],
+    "氛围灯": [
+      "氛围灯调成蓝色",
+      "氛围灯换成紫色",
+      "打开氛围灯"
+    ]
+  };
+  var CHIP_COUNT = 5;
+
+  var el = function (id) { return document.getElementById(id); };
+  var chat = el("chat");
+
+  document.getElementById("sessionLabel").textContent = "会话：" + SESSION_ID;
+
+  // ---------------- 通用请求 ----------------
+  function api(path, options) {
+    return fetch(path, options).then(function (res) {
+      return res.json().then(function (data) {
+        if (!res.ok) {
+          var detail = (data && data.detail) ? JSON.stringify(data.detail) : res.statusText;
+          throw new Error(detail);
+        }
+        return data;
+      });
+    });
+  }
+
+  function toast(text) {
+    var node = el("toast");
+    node.textContent = text;
+    node.classList.add("show");
+    clearTimeout(node._timer);
+    node._timer = setTimeout(function () { node.classList.remove("show"); }, 2600);
+  }
+
+  // ---------------- 健康检查 ----------------
+  api("/health").then(function (data) {
+    var engine = el("engineBadge");
+    var map = el("mapBadge");
+    if (data.llm === "deepseek") {
+      engine.textContent = "引擎：DeepSeek";
+      engine.className = "badge on";
+    } else {
+      engine.textContent = "引擎：本地规则";
+      engine.className = "badge off";
+      engine.title = "未配置 DEEPSEEK_API_KEY，正在使用本地规则引擎";
+    }
+    if (data.map === "amap") {
+      map.textContent = "地图：高德 API";
+      map.className = "badge on";
+    } else {
+      map.textContent = "地图：模拟数据";
+      map.className = "badge off";
+      map.title = "未配置 AMAP_API_KEY，正在使用内置模拟数据";
+    }
+  }).catch(function () { /* 健康检查失败不阻塞主流程 */ });
+
+  // ---------------- 车辆状态 ----------------
+  function batteryColor(percent) {
+    if (percent >= 60) return "linear-gradient(90deg,#34d399,#22d3ee)";
+    if (percent >= 30) return "linear-gradient(90deg,#fbbf24,#f59e0b)";
+    return "linear-gradient(90deg,#f87171,#ef4444)";
+  }
+
+  function renderStatus(v) {
+    el("batteryValue").textContent = v.battery_percent;
+    el("batteryFill").style.width = Math.max(0, Math.min(100, v.battery_percent)) + "%";
+    el("batteryFill").style.background = batteryColor(v.battery_percent);
+    el("rangeValue").innerHTML = v.range_km + ' <small>km</small>';
+    el("vehicleIdValue").textContent = v.vehicle_id;
+    el("coordValue").textContent = "经度 " + v.location.lng + ", 纬度 " + v.location.lat;
+    el("simBattery").textContent = v.battery_percent;
+
+    var map = { fl: "tireFl", fr: "tireFr", rl: "tireRl", rr: "tireRr" };
+    Object.keys(map).forEach(function (key) {
+      var node = el(map[key]);
+      var value = v.tire_pressure ? v.tire_pressure[key] : undefined;
+      var valEl = node.querySelector(".t-val");
+      if (value === undefined || value === null) {
+        valEl.textContent = "--";
+        node.classList.remove("warn");
+        return;
+      }
+      valEl.textContent = Number(value).toFixed(1) + " bar";
+      node.classList.toggle("warn", !(value >= 2.3 && value <= 2.6));
+    });
+  }
+
+  function loadStatus(vehicleId) {
+    var url = "/vehicle/status" + (vehicleId ? "?vehicle_id=" + encodeURIComponent(vehicleId) : "");
+    return api(url).then(function (data) {
+      currentVehicleId = data.vehicle_id;
+      renderStatus(data);
+      loadControls(data.vehicle_id);
+      return data;
+    }).catch(function (err) {
+      toast("读取车辆状态失败：" + err.message);
+    });
+  }
+
+  function loadVehicles() {
+    return api("/vehicle/list").then(function (list) {
+      var select = el("vehicleSelect");
+      select.innerHTML = "";
+      list.forEach(function (item) {
+        var option = document.createElement("option");
+        option.value = item.vehicle_id;
+        option.textContent = item.vehicle_id + "（电量 " + item.battery_percent + "%）";
+        select.appendChild(option);
+      });
+      if (list.length) {
+        select.value = list[0].vehicle_id;
+        return loadStatus(list[0].vehicle_id);
+      }
+    }).catch(function (err) {
+      toast("加载车辆列表失败：" + err.message);
+    });
+  }
+
+  el("vehicleSelect").addEventListener("change", function (event) {
+    loadStatus(event.target.value);
+  });
+
+  el("refreshBtn").addEventListener("click", function () {
+    loadStatus(currentVehicleId).then(function () { toast("车辆状态已刷新"); });
+  });
+
+  // 演示：电量变化
+  function simulate(payload) {
+    return api("/vehicle/simulate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.assign({ vehicle_id: currentVehicleId }, payload))
+    }).then(function (data) {
+      renderStatus(data.vehicle);
+      loadVehiclesQuiet();
+    }).catch(function (err) { toast("模拟失败：" + err.message); });
+  }
+  function loadVehiclesQuiet() {
+    api("/vehicle/list").then(function (list) {
+      var select = el("vehicleSelect");
+      Array.prototype.forEach.call(select.options, function (option) {
+        var found = list.filter(function (i) { return i.vehicle_id === option.value; })[0];
+        if (found) option.textContent = found.vehicle_id + "（电量 " + found.battery_percent + "%）";
+      });
+    }).catch(function () {});
+  }
+  el("simDriveBtn").addEventListener("click", function () {
+    simulate({ delta: -15 }).then(function () { toast("已模拟行驶，电量 -15%"); });
+  });
+  el("simChargeBtn").addEventListener("click", function () {
+    simulate({ battery_percent: 100 }).then(function () { toast("已模拟充满电"); });
+  });
+
+  // ---------------- 车辆控制 ----------------
+  var WINDOW_STATE_TEXT = { open: "已开", closed: "已关", partial: "半开" };
+  var WINDOW_ITEM = { fl: "window_fl", fr: "window_fr", rl: "window_rl", rr: "window_rr" };
+
+  // ---------------- 示意图渲染 ----------------
+  var HEADLIGHT_TEXT = { off: "关闭", low: "近光", high: "远光", auto: "自动" };
+  var HEADLIGHT_CLASSES = ["hl-off", "hl-low", "hl-high", "hl-auto"];
+  var AC_MODE_SHORT = { auto: "AUTO", cool: "COOL", heat: "HEAT", fan: "FAN" };
+  var AC_MODE_TEXT = { auto: "自动", cool: "制冷", heat: "制热", fan: "送风" };
+
+  function setChip(id, text, on, warm) {
+    var node = el(id);
+    if (!node) return;
+    node.textContent = text;
+    node.classList.toggle("warm", !!warm);
+    node.classList.toggle("on", !!on && !warm);
+  }
+
+  function renderExterior(data) {
+    var svg = el("exteriorSvg");
+    if (!svg) return;
+
+    var headlight = data.headlight || "off";
+    HEADLIGHT_CLASSES.forEach(function (name) { svg.classList.remove(name); });
+    svg.classList.add("hl-" + headlight);
+
+    svg.classList.toggle("light-on", data.interior_light === "on");
+
+    var heat = Number(data.seat_heating_rear || 0);
+    [1, 2, 3].forEach(function (level) {
+      svg.classList.toggle("heat-" + level, heat >= level);
+    });
+
+    var windows = data.windows || {};
+    var openCount = 0;
+    ["fl", "fr", "rl", "rr"].forEach(function (position) {
+      var node = el("win-" + position);
+      if (!node) return;
+      var state = windows[position] || "closed";
+      node.classList.toggle("open", state === "open");
+      node.classList.toggle("partial", state === "partial");
+      if (state !== "closed") openCount += 1;
+    });
+
+    setChip("chipHeadlight", "大灯 " + (HEADLIGHT_TEXT[headlight] || headlight),
+      headlight === "low" || headlight === "high");
+    setChip("chipWindows", openCount ? "车窗 " + openCount + " 扇开启" : "车窗 全部关闭", openCount > 0);
+    setChip("chipCabinLight", "内饰灯 " + (data.interior_light === "on" ? "开" : "关"),
+      data.interior_light === "on");
+    setChip("chipSeat", heat > 0 ? "后排加热 " + heat + " 档" : "后排加热 关", heat > 0, heat > 0);
+
+    // 新增细节：天窗 / 后备箱 / 充电口 / 车门锁
+    var body = data.body || {};
+    var sunroof = svg.querySelector("#sunroofZone");
+    if (sunroof) {
+      sunroof.classList.toggle("open", body.sunroof === "open");
+      sunroof.classList.toggle("partial", body.sunroof === "partial");
+    }
+    var trunk = svg.querySelector("#trunkZone");
+    if (trunk) trunk.classList.toggle("open", body.trunk === "open");
+    var charge = svg.querySelector("#chargePort");
+    if (charge) charge.classList.toggle("open", body.charge_port === "open");
+    svg.classList.toggle("unlocked", body.door_lock === "unlocked");
+
+    var bodySummary = [
+      body.door_lock === "unlocked" ? "未锁" : "已锁",
+      body.trunk === "open" ? "后备箱开" : null,
+      body.charge_port === "open" ? "充电口开" : null,
+      body.sunroof === "open" ? "天窗开" : (body.sunroof === "partial" ? "天窗半开" : null)
+    ].filter(Boolean).join(" · ");
+    setChip("chipBody", "车身 " + (bodySummary || "--"),
+      body.door_lock === "unlocked" || body.trunk === "open" || body.charge_port === "open");
+  }
+
+  function renderInterior(data) {
+    var svg = el("interiorSvg");
+    if (!svg) return;
+
+    var heat = Number(data.seat_heating_rear || 0);
+    svg.classList.toggle("heat-on", heat > 0);
+    [1, 2, 3].forEach(function (level) {
+      svg.classList.toggle("heat-" + level, heat >= level);
+    });
+    svg.classList.toggle("light-on", data.interior_light === "on");
+
+    var label = el("seatHeatText");
+    if (label) label.textContent = heat > 0 ? "后排加热 · " + heat + " 档" : "后排加热 · 关闭";
+
+    setChip("chipSeatHeat", heat > 0 ? "后排加热 " + heat + " 档" : "后排加热 关", heat > 0, heat > 0);
+    setChip("chipCabinLight2", "内饰灯 " + (data.interior_light === "on" ? "开" : "关"),
+      data.interior_light === "on");
+
+    // ---- 空调：屏显 + 气流 ----
+    var climate = data.climate || {};
+    var acOn = climate.power === "on";
+    svg.classList.toggle("ac-on", acOn);
+
+    var tempText = el("screenTemp");
+    var modeText = el("screenMode");
+    if (tempText) tempText.textContent = acOn ? formatTemp(climate.temperature) : "--";
+    if (modeText) {
+      modeText.textContent = acOn ? (AC_MODE_SHORT[climate.mode] || "AC") : "AC OFF";
+    }
+
+    setChip(
+      "chipClimate",
+      acOn
+        ? "空调 " + formatTemp(climate.temperature) + " · " + (AC_MODE_TEXT[climate.mode] || climate.mode) +
+          " · " + climate.fan_level + "档 · " + (climate.circulation === "inner" ? "内循环" : "外循环")
+        : "空调 关",
+      acOn
+    );
+
+    // ---- 前排座椅通风 ----
+    var vent = Number(climate.seat_ventilation || 0);
+    svg.classList.toggle("vent-on", vent > 0);
+    [1, 2, 3].forEach(function (level) {
+      svg.classList.toggle("vent-" + level, vent >= level);
+    });
+    setChip("chipVent", vent > 0 ? "座椅通风 " + vent + " 档" : "座椅通风 关", vent > 0);
+  }
+
+  function renderControls(data) {
+    document.querySelectorAll("#seatSeg button").forEach(function (btn) {
+      btn.classList.toggle("active", Number(btn.dataset.level) === data.seat_heating_rear);
+    });
+
+    var windows = data.windows || {};
+    document.querySelectorAll(".win").forEach(function (btn) {
+      var state = windows[btn.dataset.position];
+      btn.querySelector("small").textContent = WINDOW_STATE_TEXT[state] || "--";
+      btn.classList.remove("state-open", "state-partial");
+      if (state === "open") btn.classList.add("state-open");
+      if (state === "partial") btn.classList.add("state-partial");
+    });
+
+    document.querySelectorAll("#headlightSeg button").forEach(function (btn) {
+      btn.classList.toggle("active", btn.dataset.value === data.headlight);
+    });
+    document.querySelectorAll("#interiorSeg button").forEach(function (btn) {
+      btn.classList.toggle("active", btn.dataset.value === data.interior_light);
+    });
+
+    // ---- 空调 ----
+    var climate = data.climate || {};
+    toggleSeg("#acPowerSeg", climate.power);
+    toggleSeg("#acModeSeg", climate.mode);
+    toggleSeg("#circulationSeg", climate.circulation);
+    document.querySelectorAll("#ventSeg button").forEach(function (btn) {
+      btn.classList.toggle("active", Number(btn.dataset.level) === climate.seat_ventilation);
+    });
+
+    var tempInput = el("acTemp");
+    var fanInput = el("acFan");
+    if (tempInput && climate.temperature !== undefined) {
+      tempInput.value = climate.temperature;
+      el("acTempValue").textContent = formatTemp(climate.temperature);
+    }
+    if (fanInput && climate.fan_level !== undefined) {
+      fanInput.value = climate.fan_level;
+      el("acFanValue").textContent = climate.fan_level + " 档";
+    }
+    var acOff = climate.power !== "on";
+    if (tempInput) tempInput.style.opacity = acOff ? ".45" : "1";
+    if (fanInput) fanInput.style.opacity = acOff ? ".45" : "1";
+
+    // ---- 车身 ----
+    var body = data.body || {};
+    toggleSeg("#lockSeg", body.door_lock);
+    toggleSeg("#trunkSeg", body.trunk);
+    toggleSeg("#chargeSeg", body.charge_port);
+    toggleSeg("#sunroofSeg", body.sunroof);
+
+    // ---- 氛围灯颜色 ----
+    // 拖动过程中不要被后端回包覆盖（否则圆点会跳回）
+    if (!hueDragging && data.interior_light_color) {
+      applyAmbientColor(data.interior_light_color, false);
+    }
+
+    // 同步更新两张示意图
+    renderExterior(data);
+    renderInterior(data);
+  }
+
+  function toggleSeg(selector, value) {
+    document.querySelectorAll(selector + " button").forEach(function (btn) {
+      btn.classList.toggle("active", btn.dataset.value === value);
+    });
+  }
+
+  function formatTemp(value) {
+    var n = Number(value);
+    if (!isFinite(n)) return "--";
+    return (Math.round(n * 10) / 10).toString().replace(/\.0$/, "") + "℃";
+  }
+
+  function loadControls(vehicleId) {
+    var url = "/vehicle/controls" +
+      (vehicleId ? "?vehicle_id=" + encodeURIComponent(vehicleId) : "");
+    return api(url).then(renderControls).catch(function (err) {
+      toast("读取车辆控制失败：" + err.message);
+    });
+  }
+
+  function setControl(item, value) {
+    return api("/vehicle/controls", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ vehicle_id: currentVehicleId, item: item, value: value })
+    }).then(function (data) {
+      if (data.controls) renderControls(data.controls);
+      if (data.message) toast(data.message);
+    }).catch(function (err) {
+      toast("设置失败：" + err.message);
+    });
+  }
+
+  document.querySelectorAll("#seatSeg button").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      setControl("seat_heating_rear", Number(btn.dataset.level));
+    });
+  });
+  document.querySelectorAll("#headlightSeg button").forEach(function (btn) {
+    btn.addEventListener("click", function () { setControl("headlight", btn.dataset.value); });
+  });
+  document.querySelectorAll("#interiorSeg button").forEach(function (btn) {
+    btn.addEventListener("click", function () { setControl("interior_light", btn.dataset.value); });
+  });
+  document.querySelectorAll(".win").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      // 再点一次即切换：已开 → 关，其余 → 开
+      var next = btn.classList.contains("state-open") ? "close" : "open";
+      setControl(WINDOW_ITEM[btn.dataset.position], next);
+    });
+  });
+
+  // ---- 空调控件 ----
+  document.querySelectorAll("#acPowerSeg button").forEach(function (btn) {
+    btn.addEventListener("click", function () { setControl("ac_power", btn.dataset.value); });
+  });
+  document.querySelectorAll("#acModeSeg button").forEach(function (btn) {
+    btn.addEventListener("click", function () { setControl("ac_mode", btn.dataset.value); });
+  });
+  document.querySelectorAll("#circulationSeg button").forEach(function (btn) {
+    btn.addEventListener("click", function () { setControl("air_circulation", btn.dataset.value); });
+  });
+  document.querySelectorAll("#ventSeg button").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      setControl("seat_ventilation", Number(btn.dataset.level));
+    });
+  });
+
+  // 滑块：拖动时只更新数字，松手才提交，避免刷屏
+  var acTempInput = el("acTemp");
+  if (acTempInput) {
+    acTempInput.addEventListener("input", function () {
+      el("acTempValue").textContent = formatTemp(acTempInput.value);
+    });
+    acTempInput.addEventListener("change", function () {
+      setControl("ac_temperature", Number(acTempInput.value));
+    });
+  }
+  var acFanInput = el("acFan");
+  if (acFanInput) {
+    acFanInput.addEventListener("input", function () {
+      el("acFanValue").textContent = acFanInput.value + " 档";
+    });
+    acFanInput.addEventListener("change", function () {
+      setControl("ac_fan_level", Number(acFanInput.value));
+    });
+  }
+
+  // ---- 车身控件 ----
+  document.querySelectorAll("#lockSeg button").forEach(function (btn) {
+    btn.addEventListener("click", function () { setControl("door_lock", btn.dataset.value); });
+  });
+  document.querySelectorAll("#trunkSeg button").forEach(function (btn) {
+    btn.addEventListener("click", function () { setControl("trunk", btn.dataset.value); });
+  });
+  document.querySelectorAll("#chargeSeg button").forEach(function (btn) {
+    btn.addEventListener("click", function () { setControl("charge_port", btn.dataset.value); });
+  });
+  document.querySelectorAll("#sunroofSeg button").forEach(function (btn) {
+    btn.addEventListener("click", function () { setControl("sunroof", btn.dataset.value); });
+  });
+  el("refreshControlsBtn").addEventListener("click", function () {
+    loadControls(currentVehicleId).then(function () { toast("车辆控制状态已刷新"); });
+  });
+
+  // ---------------- 氛围灯色轮 ----------------
+  // 拖动圆点取色：角度 -> 色相 -> 十六进制。松手才提交，避免拖动过程中刷屏。
+  var hueWheel = el("hueWheel");
+  var hueKnob = el("hueKnob");
+  var huePreview = el("huePreview");
+  var hueHex = el("hueHex");
+  var ambientColor = "#fcd34d";
+  var hueDragging = false;
+
+  // 固定饱和度/亮度，保证取出来的颜色足够亮、在深色车图上清晰可读
+  var HUE_SATURATION = 0.85;
+  var HUE_LIGHTNESS = 0.62;
+
+  function hueToHex(hue) {
+    var s = HUE_SATURATION;
+    var l = HUE_LIGHTNESS;
+    var a = s * Math.min(l, 1 - l);
+    function channel(n) {
+      var k = (n + hue / 30) % 12;
+      var c = l - a * Math.max(-1, Math.min(k - 3, Math.min(9 - k, 1)));
+      return Math.round(255 * c).toString(16).padStart(2, "0");
+    }
+    return "#" + channel(0) + channel(8) + channel(4);
+  }
+
+  function hexToHue(hex) {
+    var m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
+    if (!m) return 45;
+    var value = m[1];
+    var r = parseInt(value.slice(0, 2), 16) / 255;
+    var g = parseInt(value.slice(2, 4), 16) / 255;
+    var b = parseInt(value.slice(4, 6), 16) / 255;
+    var max = Math.max(r, g, b);
+    var min = Math.min(r, g, b);
+    var d = max - min;
+    if (d === 0) return 0;
+    var h;
+    if (max === r) h = ((g - b) / d) % 6;
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60;
+    return (h + 360) % 360;
+  }
+
+  function placeHueKnob(hue) {
+    // 环中线半径 45px，圆心 (66, 66)
+    var rad = hue * Math.PI / 180;
+    hueKnob.style.left = (66 + 45 * Math.sin(rad)) + "px";
+    hueKnob.style.top = (66 - 45 * Math.cos(rad)) + "px";
+    hueKnob.style.background = hueToHex(hue);
+  }
+
+  function paintAmbient(color) {
+    var ext = el("exteriorSvg");
+    var itr = el("interiorSvg");
+    if (ext) ext.style.setProperty("--ambient-color", color);
+    if (itr) itr.style.setProperty("--ambient-color", color);
+
+    // 渐变 stop 用 JS 直接改：SVG 规范里 currentColor 在 <stop> 中的解析
+    // 各浏览器历史行为不一致，直接 setAttribute 最稳
+    ["cabinGradStop1", "cabinGradStop2", "ambientGradStop1", "ambientGradStop2"]
+      .forEach(function (id) {
+        var node = document.getElementById(id);
+        if (node) node.setAttribute("stop-color", color);
+      });
+  }
+
+  function applyAmbientColor(color, commit) {
+    if (typeof color !== "string" || !/^#[0-9a-fA-F]{6}$/.test(color)) return;
+    ambientColor = color.toLowerCase();
+    huePreview.style.background = ambientColor;
+    huePreview.style.boxShadow = "0 0 16px " + ambientColor;
+    hueHex.textContent = ambientColor;
+    var hue = hexToHue(ambientColor);
+    placeHueKnob(hue);
+    hueWheel.setAttribute("aria-valuenow", String(Math.round(hue)));
+    paintAmbient(ambientColor);
+    if (commit) setControl("interior_light_color", ambientColor);
+  }
+
+  function hueFromPointer(event) {
+    var rect = hueWheel.getBoundingClientRect();
+    var x = event.clientX - rect.left - rect.width / 2;
+    var y = event.clientY - rect.top - rect.height / 2;
+    var angle = Math.atan2(x, -y) * 180 / Math.PI;
+    return (angle + 360) % 360;
+  }
+
+  if (hueWheel) {
+    hueWheel.addEventListener("pointerdown", function (event) {
+      hueDragging = true;
+      try { hueWheel.setPointerCapture(event.pointerId); } catch (err) { /* 忽略 */ }
+      applyAmbientColor(hueToHex(hueFromPointer(event)), false);
+      event.preventDefault();
+    });
+    hueWheel.addEventListener("pointermove", function (event) {
+      if (!hueDragging) return;
+      applyAmbientColor(hueToHex(hueFromPointer(event)), false);
+    });
+    function endHueDrag(event) {
+      if (!hueDragging) return;
+      hueDragging = false;
+      applyAmbientColor(hueToHex(hueFromPointer(event)), true);
+    }
+    hueWheel.addEventListener("pointerup", endHueDrag);
+    hueWheel.addEventListener("pointercancel", function () { hueDragging = false; });
+
+    // 键盘可达性：左右方向键微调色相
+    hueWheel.addEventListener("keydown", function (event) {
+      var step = event.key === "ArrowRight" ? 6 : (event.key === "ArrowLeft" ? -6 : 0);
+      if (!step) return;
+      event.preventDefault();
+      applyAmbientColor(hueToHex((hexToHue(ambientColor) + step + 360) % 360), true);
+    });
+  }
+
+  // ---------------- 控制抽屉 ----------------
+  // 控制面板放进右侧抽屉，让中间的车图始终完整可见，不必上下滚动
+  var drawer = el("controlDrawer");
+  var appShell = document.querySelector(".app");
+
+  function setDrawer(open) {
+    drawer.classList.toggle("open", open);
+    drawer.setAttribute("aria-hidden", open ? "false" : "true");
+    el("openControls").setAttribute("aria-expanded", open ? "true" : "false");
+    if (appShell) appShell.classList.toggle("controls-open", open);
+  }
+
+  el("openControls").addEventListener("click", function () {
+    setDrawer(!drawer.classList.contains("open"));
+  });
+  el("drawerClose").addEventListener("click", function () { setDrawer(false); });
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") setDrawer(false);
+  });
+
+  // ---------------- 主题切换 ----------------
+  var THEME_KEY = "car-assistant-theme";
+  var currentTheme = localStorage.getItem(THEME_KEY) || "dark";
+
+  function applyTheme(theme) {
+    currentTheme = theme;
+    document.documentElement.setAttribute("data-theme", theme);
+    var btn = el("themeBtn");
+    if (btn) btn.textContent = theme === "dark" ? "🌙 深色" : "☀️ 浅色";
+    localStorage.setItem(THEME_KEY, theme);
+    if (map) setTimeout(function () { map.invalidateSize(); }, 80);
+  }
+
+  el("themeBtn").addEventListener("click", function () {
+    applyTheme(currentTheme === "dark" ? "light" : "dark");
+  });
+
+  // ---------------- 中栏 Tab ----------------
+  var tabs = document.querySelectorAll(".viz-tab");
+  var panels = { panelCar: el("panelCar"), panelMap: el("panelMap") };
+
+  function switchTab(panelId) {
+    tabs.forEach(function (tab) {
+      tab.classList.toggle("active", tab.dataset.panel === panelId);
+    });
+    Object.keys(panels).forEach(function (key) {
+      if (panels[key]) panels[key].hidden = (key !== panelId);
+    });
+    if (panelId === "panelMap") {
+      initMap();
+      setTimeout(function () { if (map) map.invalidateSize(); }, 90);
+    }
+  }
+
+  tabs.forEach(function (tab) {
+    tab.addEventListener("click", function () { switchTab(tab.dataset.panel); });
+  });
+
+  // ---------------- 地图（Leaflet + 高德瓦片）----------------
+  // 用高德瓦片而非 OSM：① 高德返回的坐标是 GCJ-02，只有配自家瓦片才能精确对齐，
+  // 用 WGS84(OSM) 底图会有几百米系统性偏移；② 实测 OSM 瓦片在本机直连超时。
+  var map = null;
+  var routeLayer = null;
+  var markerLayer = null;
+
+  function initMap() {
+    if (map || typeof L === "undefined") return map;
+    var container = el("map");
+    if (!container) return null;
+
+    map = L.map(container, { zoomControl: true, attributionControl: true })
+      .setView([31.2304, 121.4737], 12);
+
+    L.tileLayer(
+      "https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}",
+      { subdomains: ["1", "2", "3", "4"], maxZoom: 18, attribution: "地图数据 © 高德地图" }
+    ).addTo(map);
+
+    markerLayer = L.layerGroup().addTo(map);
+    return map;
+  }
+
+  function showMapEmpty(show) {
+    var node = el("mapEmpty");
+    if (node) node.hidden = !show;
+  }
+
+  function pinIcon(label, kind) {
+    return L.divIcon({
+      className: "",
+      html: '<div class="map-marker-pin map-marker-' + kind + '">' + label + "</div>",
+      iconSize: [22, 22],
+      iconAnchor: [11, 11]
+    });
+  }
+
+  function clearMap() {
+    if (routeLayer && map) { map.removeLayer(routeLayer); routeLayer = null; }
+    if (markerLayer) markerLayer.clearLayers();
+  }
+
+  function addMarker(lat, lng, label, kind, popup) {
+    if (!map || !markerLayer) return null;
+    var marker = L.marker([lat, lng], { icon: pinIcon(label, kind) }).addTo(markerLayer);
+    if (popup) marker.bindPopup(popup);
+    return marker;
+  }
+
+  function focusMap(bounds) {
+    if (!map || !bounds) return;
+    if (bounds.isValid && bounds.isValid()) {
+      map.fitBounds(bounds, { padding: [34, 34], maxZoom: 15 });
+    }
+  }
+
+  function drawRoute(data) {
+    if (!initMap()) return;
+    clearMap();
+
+    var poly = data.polyline || [];
+    var bounds = L.latLngBounds([]);
+
+    if (poly.length > 1) {
+      routeLayer = L.polyline(poly, { color: "#38bdf8", weight: 5, opacity: .9 }).addTo(map);
+      bounds.extend(routeLayer.getBounds());
+    }
+
+    if (data.origin) {
+      var carMarker = addMarker(data.origin.lat, data.origin.lng, "车", "car", "当前位置");
+      if (carMarker) bounds.extend(carMarker.getLatLng());
+    }
+    if (poly.length) {
+      var last = poly[poly.length - 1];
+      var endMarker = addMarker(last[0], last[1], "终", "poi", data.destination || "目的地");
+      if (endMarker) bounds.extend(endMarker.getLatLng());
+    }
+
+    showMapEmpty(false);
+    focusMap(bounds);
+    switchTab("panelMap");
+
+    setChip("chipMapRoute",
+      (data.destination || "路线") + " · " + data.distance_km + "km · " + data.duration_min + "分钟",
+      true);
+    setChip("chipMapPoi", "折线 " + poly.length + " 点", false);
+    var hint = el("mapHint");
+    if (hint) hint.textContent = "路线 · " + (data.destination || "");
+  }
+
+  function drawPois(data, kind) {
+    if (!initMap()) return;
+    clearMap();
+
+    var bounds = L.latLngBounds([]);
+    if (data.origin) {
+      var carMarker = addMarker(data.origin.lat, data.origin.lng, "车", "car", "当前位置");
+      if (carMarker) bounds.extend(carMarker.getLatLng());
+    }
+
+    var pois = data.pois || [];
+    pois.forEach(function (poi, index) {
+      var loc = poi.location || {};
+      if (loc.lat === undefined || loc.lng === undefined) return;
+      var popup = "<b>" + (poi.name || "") + "</b><br />" + (poi.address || "") +
+        (poi.distance_text ? "<br />距离 " + poi.distance_text : "");
+      var marker = addMarker(loc.lat, loc.lng, String(index + 1), kind, popup);
+      if (marker) bounds.extend(marker.getLatLng());
+    });
+
+    showMapEmpty(pois.length === 0);
+    focusMap(bounds);
+    if (pois.length) switchTab("panelMap");
+
+    setChip("chipMapRoute", data.destination ? "沿途 · " + data.destination : "附近搜索",
+      pois.length > 0);
+    setChip("chipMapPoi", (data.keyword || "地点") + " " + pois.length + " 个", pois.length > 0);
+    var hint = el("mapHint");
+    if (hint) hint.textContent = (data.keyword || "地点") + " · " + pois.length + " 个结果";
+  }
+
+  // 从对话的工具调用轨迹里提取坐标，画到地图上
+  function handleMapFromTrace(trace) {
+    if (!trace || !trace.length) return;
+    for (var i = trace.length - 1; i >= 0; i--) {
+      var tool = trace[i].tool;
+      var result = trace[i].result || {};
+      if (tool === "plan_route" && result.ok && (result.polyline || []).length) {
+        drawRoute(result);
+        return;
+      }
+      if (tool === "search_along_route" && result.ok) {
+        drawPois(result, "along");
+        return;
+      }
+      if (tool === "search_poi" && (result.pois || []).length) {
+        drawPois(result, "poi");
+        return;
+      }
+    }
+  }
+
+  // ---------------- 快捷指令（每次随机一组） ----------------
+  function shuffleArray(list) {
+    for (var i = list.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var tmp = list[i];
+      list[i] = list[j];
+      list[j] = tmp;
+    }
+    return list;
+  }
+
+  function allChipTexts() {
+    var all = [];
+    Object.keys(CHIP_POOL).forEach(function (group) {
+      all = all.concat(CHIP_POOL[group]);
+    });
+    return all;
+  }
+
+  function pickChips(count, exclude) {
+    var taken = exclude || [];
+    var picked = [];
+    // 先从打乱后的不同分类里各取一条，保证多样性
+    shuffleArray(Object.keys(CHIP_POOL).slice()).forEach(function (group) {
+      if (picked.length >= count) return;
+      var items = shuffleArray(CHIP_POOL[group].slice());
+      for (var i = 0; i < items.length; i++) {
+        if (taken.indexOf(items[i]) === -1 && picked.indexOf(items[i]) === -1) {
+          picked.push(items[i]);
+          break;
+        }
+      }
+    });
+    // 分类不够凑满时，再从全池补齐
+    if (picked.length < count) {
+      shuffleArray(allChipTexts()).forEach(function (text) {
+        if (picked.length < count && taken.indexOf(text) === -1 && picked.indexOf(text) === -1) {
+          picked.push(text);
+        }
+      });
+    }
+    return picked;
+  }
+
+  function currentChipTexts() {
+    return Array.prototype.map.call(
+      document.querySelectorAll("#chips .chip"),
+      function (node) { return node.textContent; }
+    );
+  }
+
+  function makeChip(text) {
+    var button = document.createElement("button");
+    button.className = "chip";
+    button.textContent = text;
+    button.addEventListener("click", function () {
+      send(button.textContent);
+      // 用过之后换一条新的，这一组始终保持新鲜
+      var fresh = pickChips(1, currentChipTexts());
+      if (fresh.length) button.textContent = fresh[0];
+    });
+    return button;
+  }
+
+  function renderChips() {
+    var box = el("chips");
+    if (!box) return;
+    box.innerHTML = "";
+    pickChips(CHIP_COUNT).forEach(function (text) {
+      box.appendChild(makeChip(text));
+    });
+  }
+
+  var chipShuffleBtn = el("chipShuffle");
+  if (chipShuffleBtn) {
+    chipShuffleBtn.addEventListener("click", function () { renderChips(); });
+  }
+  renderChips();
+
+  // ---------------- 消息渲染 ----------------
+  function clearWelcome() {
+    var welcome = chat.querySelector(".welcome");
+    if (welcome) welcome.remove();
+  }
+
+  function scrollToBottom() {
+    chat.scrollTop = chat.scrollHeight;
+  }
+
+  function addMessage(role, text) {
+    clearWelcome();
+    var wrap = document.createElement("div");
+    wrap.className = "msg " + role;
+
+    var avatar = document.createElement("div");
+    avatar.className = "avatar";
+    avatar.textContent = role === "user" ? "🧑" : "🚘";
+
+    var body = document.createElement("div");
+    body.className = "bubble-wrap";
+
+    var bubble = document.createElement("div");
+    bubble.className = "bubble";
+    bubble.textContent = text;
+
+    body.appendChild(bubble);
+    wrap.appendChild(avatar);
+    wrap.appendChild(body);
+    chat.appendChild(wrap);
+    scrollToBottom();
+    return body;
+  }
+
+  function summarizeTrace(trace) {
+    var result = trace.result || {};
+    if (trace.tool === "get_vehicle_status") {
+      return "电量 " + result.battery_percent + "% · 续航 " + result.range_km + "km";
+    }
+    if (trace.tool === "search_poi") {
+      var count = (result.pois || []).length;
+      var nearest = (result.pois || [])[0];
+      return "找到 " + count + " 个" + (result.keyword || "结果") +
+        (nearest ? " · 最近 " + nearest.name + "（" + nearest.distance_text + "）" : "");
+    }
+    if (trace.tool === "plan_route") {
+      return "距 " + result.destination + " · " + result.distance_km + "km · 约 " + result.duration_min + " 分钟";
+    }
+    return "已执行";
+  }
+
+  function renderTraces(container, traces) {
+    if (!traces || !traces.length) return;
+    var box = document.createElement("div");
+    box.className = "traces";
+    traces.forEach(function (trace) {
+      var node = document.createElement("div");
+      node.className = "trace";
+
+      var head = document.createElement("div");
+      head.className = "trace-head";
+      var name = document.createElement("span");
+      name.className = "tname";
+      name.textContent = trace.tool + "()";
+      var sum = document.createElement("span");
+      sum.className = "tsum";
+      sum.textContent = summarizeTrace(trace);
+      var chev = document.createElement("span");
+      chev.className = "chev";
+      chev.textContent = "▼";
+      head.appendChild(name); head.appendChild(sum); head.appendChild(chev);
+
+      var body = document.createElement("div");
+      body.className = "trace-body";
+      var pre = document.createElement("pre");
+      pre.textContent = JSON.stringify({ arguments: trace.arguments, result: trace.result }, null, 2);
+      body.appendChild(pre);
+
+      head.addEventListener("click", function () { node.classList.toggle("open"); });
+
+      node.appendChild(head);
+      node.appendChild(body);
+      box.appendChild(node);
+    });
+    container.appendChild(box);
+    scrollToBottom();
+  }
+
+  function addTyping() {
+    clearWelcome();
+    var wrap = document.createElement("div");
+    wrap.className = "msg assistant";
+    wrap.id = "typingMsg";
+    var avatar = document.createElement("div");
+    avatar.className = "avatar";
+    avatar.textContent = "🚘";
+    var body = document.createElement("div");
+    body.className = "bubble-wrap";
+    var bubble = document.createElement("div");
+    bubble.className = "bubble";
+    var dots = document.createElement("div");
+    dots.className = "typing";
+    dots.innerHTML = "<span></span><span></span><span></span>";
+    bubble.appendChild(dots);
+    body.appendChild(bubble);
+    wrap.appendChild(avatar);
+    wrap.appendChild(body);
+    chat.appendChild(wrap);
+    scrollToBottom();
+    return wrap;
+  }
+
+  function removeTyping() {
+    var node = el("typingMsg");
+    if (node) node.remove();
+  }
+
+  // ---------------- 语音合成（朗读回复） ----------------
+  function speak(text) {
+    if (!ttsEnabled || !("speechSynthesis" in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      var utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = "zh-CN";
+      utterance.rate = 1.05;
+      window.speechSynthesis.speak(utterance);
+    } catch (err) { /* 朗读失败不影响对话 */ }
+  }
+
+  el("ttsBtn").addEventListener("click", function () {
+    ttsEnabled = !ttsEnabled;
+    el("ttsBtn").textContent = ttsEnabled ? "🔈 朗读：开" : "🔈 朗读：关";
+    el("ttsBtn").style.color = ttsEnabled ? "var(--accent)" : "";
+    if (!ttsEnabled && "speechSynthesis" in window) window.speechSynthesis.cancel();
+  });
+
+  // ---------------- 发送消息 ----------------
+  function send(text) {
+    var message = (text !== undefined ? text : el("input").value).trim();
+    if (!message || sending) return;
+
+    sending = true;
+    el("sendBtn").disabled = true;
+    el("input").value = "";
+    autoResize();
+
+    addMessage("user", message);
+    addTyping();
+
+    api("/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        session_id: SESSION_ID,
+        message: message,
+        vehicle_id: currentVehicleId,
+        user_id: "U001"
+      })
+    }).then(function (data) {
+      removeTyping();
+      var body = addMessage("assistant", data.reply);
+      renderTraces(body, data.trace);
+      handleMapFromTrace(data.trace);
+      if (data.engine === "local") {
+        var engine = el("engineBadge");
+        engine.textContent = "引擎：本地规则";
+        engine.className = "badge off";
+      }
+      speak(data.reply);
+      loadStatus(currentVehicleId);
+    }).catch(function (err) {
+      removeTyping();
+      addMessage("assistant", "抱歉，出了点问题：" + err.message);
+    }).finally(function () {
+      sending = false;
+      el("sendBtn").disabled = false;
+    });
+  }
+
+  el("sendBtn").addEventListener("click", function () { send(); });
+
+  var input = el("input");
+  function autoResize() {
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight, 120) + "px";
+  }
+  input.addEventListener("input", autoResize);
+  input.addEventListener("keydown", function (event) {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      send();
+    }
+  });
+
+  // ---------------- 清空会话 ----------------
+  el("clearBtn").addEventListener("click", function () {
+    api("/chat/history?session_id=" + encodeURIComponent(SESSION_ID), { method: "DELETE" })
+      .then(function () {
+        chat.innerHTML =
+          '<div class="welcome"><div class="w-icon">🚘</div><h2>会话已清空</h2>' +
+          '<p>可以开始新的对话了。</p></div>';
+        toast("会话历史已清空");
+      })
+      .catch(function (err) { toast("清空失败：" + err.message); });
+  });
+
+  // ---------------- 语音输入（Web Speech API） ----------------
+  var SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var voiceBtn = el("voiceBtn");
+  var recognition = null;
+  var listening = false;
+
+  if (!SpeechRecognition) {
+    voiceBtn.disabled = true;
+    voiceBtn.title = "当前浏览器不支持 Web Speech API，请使用 Chrome / Edge";
+  } else {
+    recognition = new SpeechRecognition();
+    recognition.lang = "zh-CN";
+    recognition.interimResults = true;
+    recognition.continuous = false;
+    recognition.maxAlternatives = 1;
+
+    recognition.onstart = function () {
+      listening = true;
+      voiceBtn.classList.add("listening");
+      voiceBtn.textContent = "⏹";
+      input.placeholder = "正在聆听…请说话";
+    };
+
+    recognition.onresult = function (event) {
+      var interim = "";
+      var finalText = "";
+      for (var i = event.resultIndex; i < event.results.length; i++) {
+        var transcript = event.results[i][0].transcript;
+        if (event.results[i].isFinal) finalText += transcript;
+        else interim += transcript;
+      }
+      input.value = finalText || interim;
+      autoResize();
+      if (finalText) {
+        setTimeout(function () { send(finalText); }, 260);
+      }
+    };
+
+    recognition.onerror = function (event) {
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        toast("麦克风权限被拒绝，请在浏览器设置中允许");
+      } else if (event.error === "no-speech") {
+        toast("没有听到声音，请再试一次");
+      } else {
+        toast("语音识别出错：" + event.error);
+      }
+    };
+
+    recognition.onend = function () {
+      listening = false;
+      voiceBtn.classList.remove("listening");
+      voiceBtn.textContent = "🎤";
+      input.placeholder = "说点什么…例如：我的车还有多少电？";
+    };
+
+    voiceBtn.addEventListener("click", function () {
+      if (listening) {
+        recognition.stop();
+        return;
+      }
+      try {
+        recognition.start();
+      } catch (err) {
+        toast("语音识别启动失败：" + err.message);
+      }
+    });
+  }
+
+  // ---------------- 初始化 ----------------
+  applyTheme(currentTheme);
+  loadVehicles();
+  setInterval(function () { if (currentVehicleId) loadStatus(currentVehicleId); }, 60000);
+})();
+</script>
+</body>
+</html>
